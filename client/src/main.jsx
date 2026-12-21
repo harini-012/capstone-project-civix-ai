@@ -12,7 +12,7 @@ import NewReport from './pages/NewReport';
 import Details from './pages/Details';
 import Notifications from './pages/Notifications';
 import './style.css';
-import './theme.css';
+
 
 function App(){
   const [user,setUser]=useState(null);
