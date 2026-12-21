@@ -1,13 +1,13 @@
 import React, {useEffect,useState} from 'react';
 import {Link,NavLink,useLocation} from 'react-router-dom';
-import {Landmark,LayoutDashboard,FilePlus2,ClipboardList,Bell,Menu,LogOut,Inbox,ArrowRight} from 'lucide-react';
+import {Landmark,LayoutDashboard,FilePlus2,ClipboardList,Bell,Menu,LogOut,Inbox,ArrowRight,ShieldCheck} from 'lucide-react';
 
 const Brand=()=> <Link className="brand" to="/"><span><Landmark size={20}/></span>CIVIX<span className="word-ai">AI</span></Link>;
 const Status=({value})=><span className={'status '+(value==='Resolved'?'resolved':value==='Submitted'?'submitted':'')}><i/>{value}</span>;
 const ErrorNote=({message})=>message && <p className="error" role="alert">{message}</p>;
 
 
-const navItems=[['/citizen','Overview',LayoutDashboard],['/citizen/report','Report an issue',FilePlus2],['/citizen/complaints','My complaints',ClipboardList],['/citizen/notifications','Notifications',Bell]];
+const navItems=[['/citizen','Overview',LayoutDashboard],['/citizen/report','Report an issue',FilePlus2],['/citizen/complaints','My complaints',ClipboardList],['/citizen/notifications','Notifications',Bell],['/citizen/security','Account security',ShieldCheck]];
 function Portal({user,logout,children}) {
   const [open,setOpen]=useState(false);
   const location=useLocation();

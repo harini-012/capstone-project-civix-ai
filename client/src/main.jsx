@@ -6,6 +6,7 @@ import {api} from './api';
 import {Brand,ErrorNote,Portal} from './components';
 import Home from './pages/Home';
 import Auth from './pages/Auth';
+import PasswordRecovery, {AccountSecurity} from './pages/PasswordRecovery';
 import Dashboard from './pages/Dashboard';
 import MyComplaints from './pages/MyComplaints';
 import NewReport from './pages/NewReport';
@@ -22,10 +23,13 @@ function App(){
   async function logout(){try{await api('/logout',{});setUser(null);navigate('/');}catch(err){setSessionError(err.message);}}
   const protectedPage=content=>loading?<main className="waiting" role="status">Opening citizen workspace…</main>:user?<Portal user={user} logout={logout}>{content}</Portal>:<Navigate to="/login" replace/>;
   return <><a href="#content" className="skip">Skip to content</a><header className="topbar"><div className="top-inner"><Brand/><nav aria-label="Public navigation"><Link to="/">Home</Link>{user?<Link className="btn outline" to="/citizen">Citizen dashboard</Link>:<><Link to="/login">Sign in</Link><Link className="btn primary" to="/register">Get started <ArrowRight size={16}/></Link></>}</nav></div></header>
-    <div id="content"><ErrorNote message={sessionError}/><Routes>
+    <div id="content" tabIndex={-1}><ErrorNote message={sessionError}/><Routes>
       <Route path="/" element={<Home user={user}/>}/>
       <Route path="/login" element={user?<Navigate to="/citizen" replace/>:<Auth key="login" mode="login" onLogin={setUser}/>}/>
       <Route path="/register" element={user?<Navigate to="/citizen" replace/>:<Auth key="register" mode="register" onLogin={setUser}/>}/>
+      <Route path="/forgot-password" element={<PasswordRecovery onReset={()=>setUser(null)}/>}/>
+      <Route path="/reset-password" element={<Navigate to="/forgot-password" replace/>}/>
+      <Route path="/citizen/security" element={protectedPage(<AccountSecurity/>)}/>
       <Route path="/citizen" element={protectedPage(user&&<Dashboard user={user}/>)}/>
       <Route path="/citizen/report" element={protectedPage(<NewReport/>)}/>
       <Route path="/citizen/complaints" element={protectedPage(<MyComplaints/>)}/>
