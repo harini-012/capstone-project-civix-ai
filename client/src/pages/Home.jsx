@@ -1,68 +1,89 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ClipboardList, FilePlus2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Droplets, Lightbulb, Route, Trash2, Users } from 'lucide-react';
+import { api } from '../api';
+
+const services = [
+  { icon: Route, title: 'Roads', text: 'Potholes, broken footpaths and damaged road signs.' },
+  { icon: Droplets, title: 'Water and drainage', text: 'Leaks, waterlogging and blocked drains.' },
+  { icon: Trash2, title: 'Sanitation', text: 'Uncollected garbage and unclean public places.' },
+  { icon: Lightbulb, title: 'Street lighting', text: 'Lamps that are dark, damaged or on all day.' },
+];
 
 const steps = [
-  {
-    icon: FilePlus2,
-    title: 'Submit a report',
-    text: 'Describe the issue, add a location, and attach a photo when available.',
-  },
-  {
-    icon: ClipboardList,
-    title: 'Track progress',
-    text: 'Use your complaint reference to see updates and departmental actions.',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Review the outcome',
-    text: 'See which actions have been verified and request a review if the issue persists.',
-  },
+  ['Submit a report', 'Describe the issue, add a location and attach a photo if you have one.'],
+  ['Track progress', 'Use your complaint reference to see updates and departmental actions.'],
+  ['Review the outcome', 'If a resolved issue persists, ask for it to be reviewed.'],
 ];
 
 export default function Home({ user }) {
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    api('/stats').then(setStats).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, []);
+
+  const figures = [
+    [Users, 'Registered citizens', stats?.citizens],
+    [ClipboardList, 'Reports filed', stats?.reports],
+    [CheckCircle2, 'Reports resolved', stats?.resolved],
+  ];
+
   return (
-    <main className="civic-home">
-      <section className="civic-hero" aria-labelledby="homepage-title">
-        <div className="civic-hero-inner">
-          <div className="civic-hero-copy">
-            <p className="civic-demo">Civic services demonstration</p>
-            <h1 id="homepage-title">
-              Report a local issue.<br />
-              Follow it through.
-            </h1>
-            <p className="civic-intro">
-              Tell us what needs attention in your neighbourhood and see how
-              civic teams respond.
-            </p>
-            <div className="civic-actions">
-              <Link
-                className="btn primary"
-                to={user ? '/citizen/report' : '/register'}
-              >
-                Report an issue <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-              <Link
-                className="btn civic-secondary"
-                to={user ? '/citizen/complaints' : '/login'}
-              >
-                Track my complaints
-              </Link>
-            </div>
+    <main className="home">
+      <section className="hero">
+        <div className="wrap">
+          <h1>Civic support when you need it</h1>
+          <p>Report a problem in your neighbourhood, get a reference number and follow what happens next.</p>
+          <div className="hero-actions">
+            <Link className="pill" to={user ? '/citizen/report' : '/register'}>Report an issue</Link>
+            <Link className="pill ghost" to={user ? '/citizen/complaints' : '/login'}>Track my complaints</Link>
           </div>
         </div>
       </section>
 
-      <section className="civic-services" aria-labelledby="services-title">
-        <h2 id="services-title">How CIVIX AI works</h2>
-        <div className="civic-steps">
-          {steps.map(({ icon: Icon, title, text }) => (
-            <article key={title}>
-              <Icon size={24} aria-hidden="true" />
-              <h3>{title}</h3>
-              <p>{text}</p>
-            </article>
+      <section className="stats" aria-label="Portal activity">
+        <div className="wrap">
+          {figures.map(([Icon, label, value]) => (
+            <div key={label}>
+              <Icon size={30} aria-hidden="true" />
+              <strong>{value ?? '–'}</strong>
+              <span>{label}</span>
+            </div>
           ))}
+        </div>
+      </section>
+
+      <section className="band" id="services">
+        <div className="wrap">
+          <h2>What you can report</h2>
+          <div className="service-grid">
+            {services.map(({ icon: Icon, title, text }) => (
+              <article key={title}>
+                <Icon size={32} aria-hidden="true" />
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="band tinted" id="how">
+        <div className="wrap">
+          <h2>How it works</h2>
+          <ol className="step-list">
+            {steps.map(([title, text]) => (
+              <li key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
     </main>

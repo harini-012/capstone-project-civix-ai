@@ -86,7 +86,7 @@ export default function PasswordRecovery({onReset}) {
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
     <h1>Reset your CIVIX AI password</h1>
-    <p>Enter the recovery code you saved from Account security.</p>
+    <p>Enter the recovery code you saved when you created your account.</p>
     {notice ? <p className="success" role="status">{notice}</p> : <form onSubmit={submit}>
       <label>Email address<input type="email" name="email" autoComplete="email" maxLength={254} required/></label>
       <label>Recovery code<input name="code" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={64} required/></label>
