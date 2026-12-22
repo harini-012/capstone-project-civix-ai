@@ -1,5 +1,5 @@
 import React, {useEffect,useState} from 'react';
-import {Link,NavLink,Routes,Route,Navigate,useParams,useNavigate} from 'react-router-dom';
+import {Link,NavLink,Routes,Route,Navigate,useParams,useNavigate,useLocation} from 'react-router-dom';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Status} from '../components';
 
@@ -21,28 +21,6 @@ function useOfficerData(path,revision=0){
 function Content({result,children}){
   if(result.error)return <ErrorNote message={result.error}/>;
   return result.data ? children(result.data) : <p role="status">Loading…</p>;
-}
-
-function OfficerLogin({onLogin}){
-  const [error,setError]=useState('');
-  const [busy,setBusy]=useState(false);
-  async function submit(event){
-    event.preventDefault();setBusy(true);setError('');
-    try {
-      await request('/login',Object.fromEntries(new FormData(event.currentTarget)));
-      onLogin(await request('/session'));
-    } catch(err){setError(err.message);}
-    finally{setBusy(false);}
-  }
-  return <main className="auth-wrap"><section className="card auth">
-    <h1>Grievance officer sign-in</h1><p>Use the account issued for the officer workspace.</p>
-    <form onSubmit={submit}>
-      <label>Officer email<input name="email" type="email" autoComplete="email" required/></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128}/></label>
-      <ErrorNote message={error}/>
-      <button className="btn primary wide" disabled={busy}>{busy?'Signing in…':'Sign in'}</button>
-    </form>
-  </section></main>;
 }
 
 function Overview(){
@@ -88,6 +66,7 @@ function ComplaintReview(){
   const result=useOfficerData(endpoint('complaints',ref));
   const available=useOfficerData('/cases');
   const [suggestion,setSuggestion]=useState(null);
+  const recommendation=suggestion?.department || '';
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
   const navigate=useNavigate();
@@ -97,38 +76,44 @@ function ComplaintReview(){
       if(action==='suggest')setSuggestion(await request(endpoint('complaints',ref)+'/suggest',{}));
       if(action==='create'){
         const item=await request('/cases',{complaint:ref});
-        navigate('/officer'+endpoint('cases',item.reference));
+        navigate('/officer'+endpoint('cases',item.reference),{state:{department:recommendation}});
       }
       if(action==='link'){
         await request(endpoint('cases',caseRef)+'/link',{complaint:ref});
-        navigate('/officer'+endpoint('cases',caseRef));
+        navigate('/officer'+endpoint('cases',caseRef),{state:{department:recommendation}});
       }
     }catch(err){setError(err.message);}
     finally{setBusy('');}
   }
   return <Content result={result}>{report=><>
+    <Link className="back" to="/officer/complaints">← Incoming complaints</Link>
     <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
-    <div className="detail-grid">
-      <section className="card panel">
-        <h2>Complaint details</h2><p className="preserve">{report.description}</p><p>{report.location}</p>
+    <div className="officer-review-grid">
+      <section className="card panel officer-report-details">
+        <h2>Complaint details</h2><p className="preserve">{report.description}</p><p><strong>Location</strong> · {report.location}</p>
         {report.hasPhoto&&<img className="evidence" src={'/api/officer'+endpoint('complaints',ref)+'/photo'} alt="Photo supplied with complaint"/>}
       </section>
-      <section className="card panel">
+      <section className="card panel officer-routing">
         <h2>Department and related reports</h2>
         <p>Suggestions support your review. Confirm the department and whether reports relate to the same incident.</p>
         <button className="btn outline" disabled={Boolean(busy)} onClick={()=>act('suggest')}>{busy==='suggest'?'Checking…':'Get suggestions'}</button>
-        {suggestion&&<div className="officer-suggestions">
-          <p><strong>Suggested department</strong> {suggestion.department||'Manual review needed'}</p>
+        <ErrorNote message={error}/>
+        {suggestion&&<div className="officer-suggestions" aria-live="polite">
+          <div className="officer-recommendation">
+            <h3>Suggested department</h3>
+            <p>{recommendation||'Choose the department manually when assigning a task.'}</p>
+            {suggestion.source==='rule'&&<small>Matched a common issue type. Confirm the department before assigning.</small>}
+            {suggestion.source==='ai'&&<small>AI recommendation. Confirm the department before assigning.</small>}
+          </div>
           <h3>Likely related reports</h3>
           {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
             <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.reference} · {row.title}</Link> <small>{row.location}</small>
           </li>)}</ul>:<p>No similar reports found in the recent sample.</p>}
         </div>}
       </section>
-    </div>
-    <section className="card panel officer-next">
-      <h2>Case action</h2><ErrorNote message={error}/>
-      {report.caseReference ? <Link className="btn primary" to={'/officer'+endpoint('cases',report.caseReference)}>Open linked case</Link> :
+    <section className="card panel officer-case-action">
+      <h2>Case action</h2>
+      {report.caseReference ? <Link className="btn primary" to={'/officer'+endpoint('cases',report.caseReference)} state={{department:recommendation}}>Open linked case</Link> :
         report.status==='Resolved'?<p>This complaint is already resolved.</p>:<>
         <button className="btn primary" disabled={Boolean(busy)} onClick={()=>act('create')}>Create a case</button>
         <form onSubmit={event=>{
@@ -142,11 +127,14 @@ function ComplaintReview(){
           <button className="btn outline" disabled={Boolean(busy)}>Link complaint</button>
         </form></>}
     </section>
+    </div>
   </>}</Content>;
 }
 
 function Workspace({account}){
   const {ref}=useParams();
+  const {state}=useLocation();
+  const suggested=account.departments.includes(state?.department)?state.department:'';
   const [revision,setRevision]=useState(0);
   const path=endpoint('cases',ref);
   const result=useOfficerData(path,revision);
@@ -190,7 +178,7 @@ function Workspace({account}){
       }}>
         <h3>Assign a department</h3>
         <label>Task description<input name="title" minLength={3} maxLength={140} required/></label>
-        <label>Department<select name="department" required><option value="">Select a department</option>
+        <label>Department<select name="department" defaultValue={suggested} required><option value="">Select a department</option>
           {account.departments.map(name=><option key={name}>{name}</option>)}</select></label>
         <button className="btn primary" disabled={busy}>Assign task</button>
       </form>}
@@ -217,26 +205,13 @@ function Verification(){
     }</Content></section></>;
 }
 
-export default function Officer(){
-  const [account,setAccount]=useState(null);
-  const [loading,setLoading]=useState(true);
+export default function Officer({account,logout}){
   const [error,setError]=useState('');
-  const navigate=useNavigate();
-  useEffect(()=>{
-    let current=true;
-    request('/session').then(data=>{if(current)setAccount(data);})
-      .catch(err=>{if(current&&err.status!==401)setError(err.message);})
-      .finally(()=>{if(current)setLoading(false);});
-    return ()=>{current=false;};
-  },[]);
-  async function logout(){
-    try{await request('/logout',{});setAccount(null);navigate('/officer',{replace:true});}
+  async function signOut(){
+    setError('');
+    try{await logout();}
     catch(err){setError(err.message);}
   }
-  if(loading)return <main className="waiting" role="status">Opening officer workspace…</main>;
-  if(!account)return <><ErrorNote message={error}/><OfficerLogin onLogin={data=>{
-    setAccount(data);setError('');navigate('/officer',{replace:true});
-  }}/></>;
   return <div className="portal officer-portal">
     <aside className="sidebar officer-sidebar">
       <span className="sidebar-title">Grievance officer</span>
@@ -246,7 +221,7 @@ export default function Officer(){
         <NavLink to="/officer/cases">Cases</NavLink>
         <NavLink to="/officer/verification">Verification queue</NavLink>
       </nav>
-      <button className="btn outline" onClick={logout}>Sign out</button>
+      <button className="btn outline" onClick={signOut}>Sign out</button>
     </aside>
     <main className="workspace">
       <ErrorNote message={error}/>

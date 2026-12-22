@@ -563,3 +563,29 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
   .officer-portal { padding: 16px; }
   .officer-filters { grid-template-columns: 1fr; gap: 0; }
 }
+/* Shared sign-in role and officer review */
+.auth-role { margin-top: 18px; }
+.auth-role select { background: var(--surface); }
+.officer-review-grid {
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas: "report action" "report routing"; align-items: start; gap: 16px;
+}
+.officer-review-grid > .card.panel { margin-top: 0; min-width: 0; }
+.officer-report-details { grid-area: report; }
+.officer-case-action { grid-area: action; }
+.officer-routing { grid-area: routing; }
+.officer-review-grid h2 { margin-bottom: 10px; }
+.officer-report-details p + p { margin-top: 12px; }
+.officer-case-action form { margin-top: 14px; }
+.officer-recommendation {
+  padding: 12px; border-left: 3px solid var(--accent, #e5c56d);
+  background: var(--accent-soft, #f8f5eb); margin-bottom: 12px;
+}
+.officer-suggestions ul { padding-left: 20px; }
+.officer-suggestions li { margin-bottom: 7px; }
+@media (max-width: 800px) {
+  .officer-review-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "report" "action" "routing";
+  }
+}

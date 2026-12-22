@@ -23,11 +23,14 @@ import Details from './pages/Details';
 import Notifications from './pages/Notifications';
 import PasswordRecovery, { AccountSecurity } from './pages/PasswordRecovery';
 
-import './style.css';
 import Officer from './pages/Officer';
+import './style.css';
 
 function App() {
   const [user, setUser] = useState(null);
+  const [officer, setOfficer] = useState(null);
+  const [officerLoading, setOfficerLoading] = useState(true);
+  const [officerError, setOfficerError] = useState('');
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState('');
   const navigate = useNavigate();
@@ -48,6 +51,23 @@ function App() {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    api('/officer/session')
+      .then(account => { if (mounted) setOfficer(account); })
+      .catch(error => {
+        if (mounted && error.status !== 401) setOfficerError(error.message);
+      })
+      .finally(() => { if (mounted) setOfficerLoading(false); });
+    return () => { mounted = false; };
+  }, []);
+
+  async function logoutOfficer() {
+    await api('/officer/logout', {});
+    setOfficer(null);
+    navigate('/login?role=officer', { replace: true });
+  }
 
   async function logout() {
     try {
@@ -82,7 +102,7 @@ function App() {
 
   return (
     <>
-      {!loading && !user && <header className="topbar">
+      {!loading && (!user || location.pathname.startsWith('/officer') || location.pathname === '/login') && <header className="topbar">
         <div className="top-inner">
           <Brand />
 
@@ -107,9 +127,10 @@ function App() {
             <a href="/#how">How it works</a>
 
             <Link to="/register">Register</Link>
-            <Link className="btn primary" to="/login">
-              Sign in
-            </Link>
+            {officer
+              ? <Link className="btn primary" to="/officer">Officer workspace</Link>
+              : <Link className="btn primary" to="/login">Sign in</Link>}
+
           </nav>
         </div>
       </header>}
@@ -118,6 +139,12 @@ function App() {
         <ErrorNote message={sessionError} />
 
         <Routes>
+          <Route path="/officer/*" element={
+            officerLoading ? <main className="waiting" role="status">Opening officer workspace…</main> :
+            officer ? <Officer account={officer} logout={logoutOfficer}/> :
+            officerError ? <main className="waiting"><ErrorNote message={officerError}/><Link to="/login?role=officer">Try signing in</Link></main> :
+            <Navigate to="/login?role=officer" replace />
+          }/>
           <Route
             path="/"
             element={
@@ -135,13 +162,10 @@ function App() {
 
           <Route
             path="/login"
-            element={
-              user ? (
-                <Navigate to="/citizen" replace />
-              ) : (
-                <Auth key="login" mode="login" onLogin={setUser} />
-              )
-            }
+            element={loading || officerLoading ? <main className="waiting" role="status">Loading…</main> : <Auth key="login" mode="login" onLogin={setUser} onOfficerLogin={account=>{
+              setOfficerError('');
+              setOfficer(account);
+            }}/>}
           />
 
           <Route
@@ -214,7 +238,6 @@ function App() {
               </main>
             }
           />
-          <Route path="/officer/*" element={<Officer />} />
         </Routes>
       </div>
 

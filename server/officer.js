@@ -12,6 +12,16 @@ const departments = [
   'Transport & Infrastructure', 'Agriculture', 'Disaster & Emergency Management',
   'Employment & Skill Development', 'Land & Property Administration', 'Environmental Monitoring',
 ];
+function ruleDepartment(title,description){
+  const text=title+' '+description;
+  if(/street[ -]?lights?|street lighting|potholes?|footpaths?|road signs?|waterlogging|stormwater drains?/i.test(text)){
+    return 'Transport & Infrastructure';
+  }
+  if(/uncollected (?:garbage|waste)|illegal dumping|solid waste/i.test(text)){
+    return 'Environmental Monitoring';
+  }
+  return null;
+}
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const error = (res, status, message) => res.status(status).json({error:message});
 const reference = () => 'CASE-' + randomBytes(6).toString('hex').toUpperCase();
@@ -88,8 +98,8 @@ export async function installOfficer(app, db, cookie) {
   app.get('/api/officer/complaints/:ref',officer,async(req,res)=>{
     const report=await complaints.findOne({reference:req.params.ref},{projection:{owner:0,'photo.data':0}});
     if(!report)return error(res,404,'Complaint not found.');
-    const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1}});
-    res.json({...report,caseReference:linked?.reference,hasPhoto:Boolean(report.photo)});
+    const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1,status:1}});
+    res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,hasPhoto:Boolean(report.photo)});
   });
   app.get('/api/officer/complaints/:ref/photo',officer,async(req,res)=>{
     const report=await complaints.findOne({reference:req.params.ref},{projection:{photo:1}});
@@ -111,6 +121,7 @@ export async function installOfficer(app, db, cookie) {
       return {reference:item.reference,title:item.title,location:item.location,score:overlap/Math.max(1,query.size+terms.size-overlap)};
     }).filter(item=>item.score>=.15).sort((a,b)=>b.score-a.score).slice(0,5);
     let department=null;
+    let source=null;
     const {AI_SERVICE_URL,AI_SERVICE_TOKEN}=process.env;
     if(AI_SERVICE_URL && AI_SERVICE_TOKEN){
       try {
@@ -121,11 +132,17 @@ export async function installOfficer(app, db, cookie) {
         });
         if(response.ok){
           const result=await response.json();
-          if(departments.includes(result.department))department=result.department;
+          if(departments.includes(result.department)){ department=result.department; source='ai'; }
+        } else {
+          console.warn('Officer routing upstream status:',response.status);
         }
-      } catch { /* Manual routing remains available. */ }
+      } catch (err) { console.warn('Officer routing request failed:',err.name); }
     }
-    res.json({department,candidates});
+    if(!department){
+      department=ruleDepartment(report.title,report.description);
+      if(department)source='rule';
+    }
+    res.json({department,source,candidates});
   });
   app.get('/api/officer/cases',officer,async(_req,res)=>{
     res.json(await cases.find({},{projection:{timeline:0}}).sort({createdAt:-1}).limit(200).toArray());
