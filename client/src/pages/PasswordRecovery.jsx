@@ -42,21 +42,30 @@ export function AccountSecurity() {
   }
 
   return <>
-    <Heading title="Account security" subtitle="Replace a lost or used recovery code while you can still sign in."/>
-    <section className="card panel security-card">
-      <h2>One-time recovery code</h2>
-      <p>If you still have your saved code, you can keep using it until it is used for a reset. Choose this option if you lost it or already used it.</p>
-      <p className="auth-note">Generating a new code immediately invalidates the previous one. Save the new code somewhere private.</p>
-      <form onSubmit={submit}>
-        <PasswordField label="Current password"/>
-        <ErrorNote message={error}/>
-        <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Generate replacement code'}</button>
-      </form>
-      {code && <div className="recovery-code" role="status">
-        <p>Save this new code before leaving. Your previous code is now invalid.</p>
-        <code>{code}</code>
-      </div>}
-    </section>
+    <Heading title="Account security" subtitle="Manage the recovery code you use if you forget your password."/>
+    <div className="security-layout">
+      <section className="card panel">
+        <h2>Create a new recovery code</h2>
+        <p>Enter your current password to confirm it’s you.</p>
+        <form onSubmit={submit}>
+          <PasswordField label="Current password"/>
+          <ErrorNote message={error}/>
+          <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Create new code'}</button>
+        </form>
+        {code && <div className="recovery-code" role="status">
+          <p>Your new code is below. Save it now. Your old code no longer works.</p>
+          <code>{code}</code>
+        </div>}
+      </section>
+      <aside className="card panel security-info">
+        <h2>Before you create one</h2>
+        <ol>
+          <li>You only need a new code if you lost yours or have already used it.</li>
+          <li>Your old code stops working as soon as you create a new one.</li>
+          <li>Save the new code somewhere private.</li>
+        </ol>
+      </aside>
+    </div>
   </>;
 }
 
@@ -87,7 +96,7 @@ export default function PasswordRecovery({onReset}) {
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
     <h1>Reset your CIVIX AI password</h1>
-    <p>Enter your registered email and the most recent recovery code you saved at registration or in Account security.</p>
+    <p>Enter your email, your latest recovery code and a new password.</p>
     {notice ? <p className="success" role="status">{notice}</p> : <form onSubmit={submit}>
       <label>Email address<input type="email" name="email" autoComplete="email" maxLength={254} required/></label>
       <label>Recovery code<input name="code" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={64} required/></label>
@@ -96,7 +105,7 @@ export default function PasswordRecovery({onReset}) {
       <ErrorNote message={error}/>
       <button className="btn primary wide" disabled={busy}>{busy ? 'Resetting…' : 'Reset password'}</button>
     </form>}
-    {!notice && <p className="auth-note">Without a saved code, you can replace it only while you can still sign in. Password reset emails are unavailable on this portal.</p>}
+    {!notice && <p className="auth-note">No recovery code? If you can still sign in, create a new one under Account security. We can’t send password reset emails.</p>}
     <p className="auth-switch"><Link to="/login">Back to sign in</Link></p>
   </div></main>;
 }

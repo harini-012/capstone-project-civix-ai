@@ -218,12 +218,20 @@ function App() {
 
       <footer className="portal-footer">
         <div className="footer-inner">
-          <strong>CIVIX AI</strong>
-          <p>
-            CIVIX AI is a citizen grievance portal for reporting local problems such as damaged
-            roads, water leaks, uncollected garbage and faulty street lights. Each report gets a
-            reference number so you can follow its progress.
-          </p>
+          <div>
+            <h2>CIVIX <span>AI</span></h2>
+            <p>
+              A citizen grievance portal for local problems such as damaged roads, water leaks,
+              uncollected garbage and faulty street lights.
+            </p>
+          </div>
+          <div>
+            <h2>How it helps</h2>
+            <p>
+              Each report gets a reference number, so you can follow its progress from submission
+              to resolution.
+            </p>
+          </div>
         </div>
       </footer>
     </>
