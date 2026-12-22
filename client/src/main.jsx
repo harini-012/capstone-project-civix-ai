@@ -35,6 +35,7 @@ function App() {
   const [sessionError, setSessionError] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
+  const isOfficerPage = location.pathname === '/officer' || location.pathname.startsWith('/officer/');
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -102,7 +103,7 @@ function App() {
 
   return (
     <>
-      {!loading && (!user || location.pathname.startsWith('/officer') || location.pathname === '/login') && <header className="topbar">
+      {!loading && !isOfficerPage && (!user || location.pathname === '/login') && <header className="topbar">
         <div className="top-inner">
           <Brand />
 

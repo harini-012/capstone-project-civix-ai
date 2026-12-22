@@ -12,9 +12,8 @@ const departments = [
   'Transport & Infrastructure', 'Agriculture', 'Disaster & Emergency Management',
   'Employment & Skill Development', 'Land & Property Administration', 'Environmental Monitoring',
 ];
-function ruleDepartment(title,description){
-  const text=title+' '+description;
-  if(/street[ -]?lights?|street lighting|potholes?|footpaths?|road signs?|waterlogging|stormwater drains?/i.test(text)){
+function ruleDepartment(text){
+  if(/street[ -]*lights?|street lighting|street lamps?|potholes?|footpaths?|road signs?|waterlogging|stormwater drains?/i.test(text)){
     return 'Transport & Infrastructure';
   }
   if(/uncollected (?:garbage|waste)|illegal dumping|solid waste/i.test(text)){
@@ -99,7 +98,7 @@ export async function installOfficer(app, db, cookie) {
     const report=await complaints.findOne({reference:req.params.ref},{projection:{owner:0,'photo.data':0}});
     if(!report)return error(res,404,'Complaint not found.');
     const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1,status:1}});
-    res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,hasPhoto:Boolean(report.photo)});
+    res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,suggestedDepartment:ruleDepartment(report.title||'')||ruleDepartment(report.description||''),hasPhoto:Boolean(report.photo)});
   });
   app.get('/api/officer/complaints/:ref/photo',officer,async(req,res)=>{
     const report=await complaints.findOne({reference:req.params.ref},{projection:{photo:1}});
@@ -120,10 +119,10 @@ export async function installOfficer(app, db, cookie) {
       const overlap=[...terms].filter(word=>query.has(word)).length;
       return {reference:item.reference,title:item.title,location:item.location,score:overlap/Math.max(1,query.size+terms.size-overlap)};
     }).filter(item=>item.score>=.15).sort((a,b)=>b.score-a.score).slice(0,5);
-    let department=null;
-    let source=null;
+    let department=ruleDepartment(report.title||'');
+    let source=department?'rule':null;
     const {AI_SERVICE_URL,AI_SERVICE_TOKEN}=process.env;
-    if(AI_SERVICE_URL && AI_SERVICE_TOKEN){
+    if(!department && AI_SERVICE_URL && AI_SERVICE_TOKEN){
       try {
         const response=await fetch(new URL('/officer-routing',AI_SERVICE_URL),{
           method:'POST',signal:AbortSignal.timeout(25_000),
@@ -139,7 +138,7 @@ export async function installOfficer(app, db, cookie) {
       } catch (err) { console.warn('Officer routing request failed:',err.name); }
     }
     if(!department){
-      department=ruleDepartment(report.title,report.description);
+      department=ruleDepartment(report.description||'');
       if(department)source='rule';
     }
     res.json({department,source,candidates});
@@ -164,8 +163,19 @@ export async function installOfficer(app, db, cookie) {
     const report=await complaints.findOne({reference:complaint},{projection:{title:1,status:1}});
     if(!report)return error(res,404,'Complaint not found.');
     if(report.status==='Resolved')return error(res,409,'This complaint is already resolved.');
+    const tasks=[];
+    const timeline=[event('Case opened')];
+    if(req.body?.task!==undefined){
+      const department=clean(req.body.task?.department);
+      const title=clean(req.body.task?.title);
+      if(!departments.includes(department)||title.length<3||title.length>140){
+        return error(res,400,'Select a department and enter a task of 3–140 characters.');
+      }
+      tasks.push({id:randomBytes(10).toString('hex'),title,department,status:'Assigned'});
+      timeline.push(event('Task assigned to '+department));
+    }
     const item={reference:reference(),title:report.title,complaints:[complaint],status:'In Progress',
-      tasks:[],createdAt:new Date(),timeline:[event('Case opened')],revision:0};
+      tasks,createdAt:new Date(),timeline,revision:0};
     try{await cases.insertOne(item);}catch(err){
       if(err.code===11000)return error(res,409,'This complaint is already linked. Refresh the page.');
       throw err;

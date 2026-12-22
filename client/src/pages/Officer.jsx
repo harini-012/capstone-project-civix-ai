@@ -1,7 +1,7 @@
 import React, {useEffect,useState} from 'react';
 import {Link,NavLink,Routes,Route,Navigate,useParams,useNavigate,useLocation} from 'react-router-dom';
 import {api,date} from '../api';
-import {ErrorNote,Heading,Status} from '../components';
+import {Brand,ErrorNote,Heading,Status} from '../components';
 
 const request=(path,data)=>api('/officer'+path,data);
 const endpoint=(type,ref)=>'/'+type+'/'+encodeURIComponent(ref);
@@ -61,74 +61,111 @@ function Listing({type}){
   </>;
 }
 
-function ComplaintReview(){
+function ComplaintReview({account}){
   const {ref}=useParams();
   const result=useOfficerData(endpoint('complaints',ref));
   const available=useOfficerData('/cases');
   const [suggestion,setSuggestion]=useState(null);
-  const recommendation=suggestion?.department || '';
+  const [choice,setChoice]=useState(null);
+  const [mode,setMode]=useState('create');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
   const navigate=useNavigate();
-  async function act(action,caseRef){
+
+  async function act(action,fields={}){
     setError('');setBusy(action);
     try {
-      if(action==='suggest')setSuggestion(await request(endpoint('complaints',ref)+'/suggest',{}));
+      if(action==='suggest'){
+        setSuggestion(await request(endpoint('complaints',ref)+'/suggest',{}));
+        return;
+      }
       if(action==='create'){
-        const item=await request('/cases',{complaint:ref});
-        navigate('/officer'+endpoint('cases',item.reference),{state:{department:recommendation}});
+        const item=await request('/cases',{complaint:ref,task:{title:fields.title,department:fields.department}});
+        navigate('/officer'+endpoint('cases',item.reference));
+        return;
       }
-      if(action==='link'){
-        await request(endpoint('cases',caseRef)+'/link',{complaint:ref});
-        navigate('/officer'+endpoint('cases',caseRef),{state:{department:recommendation}});
-      }
+      await request(endpoint('cases',fields.case)+'/link',{complaint:ref});
+      navigate('/officer'+endpoint('cases',fields.case));
     }catch(err){setError(err.message);}
     finally{setBusy('');}
   }
-  return <Content result={result}>{report=><>
-    <Link className="back" to="/officer/complaints">← Incoming complaints</Link>
-    <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
-    <div className="officer-review-grid">
-      <section className="card panel officer-report-details">
-        <h2>Complaint details</h2><p className="preserve">{report.description}</p><p><strong>Location</strong> · {report.location}</p>
-        {report.hasPhoto&&<img className="evidence" src={'/api/officer'+endpoint('complaints',ref)+'/photo'} alt="Photo supplied with complaint"/>}
-      </section>
-      <section className="card panel officer-routing">
-        <h2>Department and related reports</h2>
-        <p>Suggestions support your review. Confirm the department and whether reports relate to the same incident.</p>
-        <button className="btn outline" disabled={Boolean(busy)} onClick={()=>act('suggest')}>{busy==='suggest'?'Checking…':'Get suggestions'}</button>
-        <ErrorNote message={error}/>
-        {suggestion&&<div className="officer-suggestions" aria-live="polite">
-          <div className="officer-recommendation">
-            <h3>Suggested department</h3>
-            <p>{recommendation||'Choose the department manually when assigning a task.'}</p>
-            {suggestion.source==='rule'&&<small>Matched a common issue type. Confirm the department before assigning.</small>}
-            {suggestion.source==='ai'&&<small>AI recommendation. Confirm the department before assigning.</small>}
-          </div>
-          <h3>Likely related reports</h3>
-          {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
-            <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.reference} · {row.title}</Link> <small>{row.location}</small>
-          </li>)}</ul>:<p>No similar reports found in the recent sample.</p>}
-        </div>}
-      </section>
-    <section className="card panel officer-case-action">
-      <h2>Case action</h2>
-      {report.caseReference ? <Link className="btn primary" to={'/officer'+endpoint('cases',report.caseReference)} state={{department:recommendation}}>Open linked case</Link> :
-        report.status==='Resolved'?<p>This complaint is already resolved.</p>:<>
-        <button className="btn primary" disabled={Boolean(busy)} onClick={()=>act('create')}>Create a case</button>
-        <form onSubmit={event=>{
-          event.preventDefault();act('link',new FormData(event.currentTarget).get('case'));
-        }}>
-          <label>Link to an existing case<select name="case" required>
-            <option value="">Select an open case</option>
-            {(available.data||[]).filter(row=>row.status==='In Progress').map(row=><option key={row.reference} value={row.reference}>{row.reference} · {row.title}</option>)}
-          </select></label>
-          <ErrorNote message={available.error}/>
-          <button className="btn outline" disabled={Boolean(busy)}>Link complaint</button>
-        </form></>}
-    </section>
-    </div>
-  </>}</Content>;
+
+  return <Content result={result}>{report=>{
+    const recommended=suggestion?.department||report.suggestedDepartment||'';
+    const source=suggestion?.department?suggestion.source:report.suggestedDepartment?'rule':null;
+    const department=choice??recommended;
+    const existing=report.caseReference;
+    const resolved=report.status==='Resolved';
+    return <>
+      <Link className="back" to="/officer/complaints">← Incoming complaints</Link>
+      <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)}
+        action={<Status value={report.status}/>}/>
+      <div className="officer-guided-grid">
+        <section className="card panel">
+          <h2>1. Review the complaint</h2>
+          <p className="preserve">{report.description.replace(/\*\*([^*]+)\*\*/g,'$1')}</p>
+          <p><strong>Location</strong> · {report.location}</p>
+          {report.hasPhoto&&<img className="evidence" src={'/api/officer'+endpoint('complaints',ref)+'/photo'}
+            alt="Photo supplied with complaint"/>}
+        </section>
+
+        <section className="card panel">
+          <h2>2. Choose what happens next</h2>
+          <ErrorNote message={error}/>
+          {existing ? <>
+            <p>This report is linked to <strong>{existing}</strong>. Open the case to manage its tasks or review evidence.</p>
+            <Link className="btn primary" to={'/officer'+endpoint('cases',existing)}
+              state={{department:recommended}}>Open case workspace</Link>
+          </> : resolved ? <p>This complaint is already resolved.</p> : <>
+            <fieldset className="officer-choice">
+              <legend>How should this complaint be handled?</legend>
+              <label><input type="radio" name="case-mode" checked={mode==='create'}
+                onChange={()=>{setMode('create');setError('');}}/> Create a case and assign its first task</label>
+              <label><input type="radio" name="case-mode" checked={mode==='link'}
+                onChange={()=>{setMode('link');setError('');}}/> Link to an existing case for the same incident</label>
+            </fieldset>
+            {mode==='create'?
+              <form onSubmit={event=>{
+                event.preventDefault();act('create',Object.fromEntries(new FormData(event.currentTarget)));
+              }}>
+                <label>Department<select name="department" required value={department}
+                  onChange={event=>setChoice(event.target.value)}>
+                  <option value="">Select a department</option>
+                  {account.departments.map(name=><option key={name}>{name}</option>)}
+                </select></label>
+                {recommended&&<small>Suggested: {recommended} · {source==='ai'?'AI recommendation':'Based on issue type'}. Review before assigning.</small>}
+                <label className="officer-task-input">First task<input name="title" minLength={3}
+                  maxLength={140} required placeholder="Inspect and repair the streetlight"/></label>
+                <button className="btn primary" disabled={Boolean(busy)}>{busy==='create'?'Saving…':'Create case and assign task'}</button>
+              </form>:
+              <form onSubmit={event=>{
+                event.preventDefault();act('link',Object.fromEntries(new FormData(event.currentTarget)));
+              }}>
+                <label>Existing case<select name="case" required>
+                  <option value="">Select an open case</option>
+                  {(available.data||[]).filter(row=>row.status==='In Progress').map(row=>
+                    <option key={row.reference} value={row.reference}>{row.reference} · {row.title}</option>)}
+                </select></label>
+                <ErrorNote message={available.error}/>
+                <button className="btn primary" disabled={Boolean(busy)}>{busy==='link'?'Linking…':'Link complaint'}</button>
+              </form>}
+            <details className="officer-check">
+              <summary>Check department and related reports</summary>
+              <p>Use suggestions to review the department or look for another report about the same incident.</p>
+              <button className="btn outline" type="button" disabled={Boolean(busy)}
+                onClick={()=>act('suggest')}>{busy==='suggest'?'Checking…':'Check suggestions'}</button>
+              {suggestion&&<div aria-live="polite">
+                <p><strong>Department</strong> · {recommended||'Choose a department manually.'}</p>
+                {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
+                  <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.reference} · {row.title}</Link>
+                </li>)}</ul>:<p>No matching reports in the recent sample.</p>}
+              </div>}
+            </details>
+          </>}
+        </section>
+      </div>
+    </>;
+  }}</Content>;
 }
 
 function Workspace({account}){
@@ -212,23 +249,27 @@ export default function Officer({account,logout}){
     try{await logout();}
     catch(err){setError(err.message);}
   }
-  return <div className="portal officer-portal">
-    <aside className="sidebar officer-sidebar">
-      <span className="sidebar-title">Grievance officer</span>
-      <nav aria-label="Officer navigation">
+  return <div className="portal officer-workspace">
+    <header className="subnav">
+      <div className="subnav-top">
+        <div className="subnav-left"><Brand to="/officer"/><span className="workspace-label">Grievance officer workspace</span></div>
+        <div className="profile"><div><strong>{account.name}</strong><small>Grievance officer</small></div>
+          <button type="button" className="btn outline" onClick={signOut}>Sign out</button>
+        </div>
+      </div>
+      <nav className="tabs" aria-label="Officer navigation">
         <NavLink end to="/officer">Overview</NavLink>
         <NavLink to="/officer/complaints">Incoming complaints</NavLink>
         <NavLink to="/officer/cases">Cases</NavLink>
         <NavLink to="/officer/verification">Verification queue</NavLink>
       </nav>
-      <button className="btn outline" onClick={signOut}>Sign out</button>
-    </aside>
+    </header>
     <main className="workspace">
       <ErrorNote message={error}/>
       <Routes>
         <Route index element={<Overview/>}/>
         <Route path="complaints" element={<Listing key="complaints" type="complaints"/>}/>
-        <Route path="complaints/:ref" element={<KeyedReview/>}/>
+        <Route path="complaints/:ref" element={<KeyedReview account={account}/>}/>
         <Route path="cases" element={<Listing key="cases" type="cases"/>}/>
         <Route path="cases/:ref" element={<KeyedWorkspace account={account}/>}/>
         <Route path="verification" element={<Verification/>}/>
@@ -238,9 +279,9 @@ export default function Officer({account,logout}){
   </div>;
 }
 
-function KeyedReview(){
+function KeyedReview({account}){
   const {ref}=useParams();
-  return <ComplaintReview key={ref}/>;
+  return <ComplaintReview key={ref} account={account}/>;
 }
 
 function KeyedWorkspace({account}){

@@ -589,3 +589,25 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
     grid-template-areas: "report" "action" "routing";
   }
 }
+/* Guided review inside the shared workspace shell */
+.officer-guided-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.officer-guided-grid > .card.panel { margin-top: 0; min-width: 0; }
+.officer-guided-grid h2 { margin-bottom: 12px; }
+.officer-guided-grid p + p { margin-top: 12px; }
+.officer-guided-grid .btn { margin-top: 8px; }
+.officer-choice { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.officer-choice legend { margin-bottom: 7px; }
+.officer-choice label { display: flex; align-items: start; gap: 8px; margin-bottom: 7px; }
+.officer-choice input { align-self: start; width: auto; margin-top: 5px; }
+.officer-task-input { margin-top: 12px; }
+.officer-check { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+.officer-check summary { cursor: pointer; font-weight: 500; }
+.officer-check p { margin-top: 8px; }
+@media (max-width: 800px) {
+  .officer-guided-grid { grid-template-columns: 1fr; }
+}
