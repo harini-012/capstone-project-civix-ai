@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate} from 'react-router-dom';
 import {ShieldCheck,ArrowRight,Copy,Download} from 'lucide-react';
 import {api} from '../api';
@@ -11,17 +11,27 @@ function Auth({mode,onLogin}) {
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [account,setAccount]=useState(null);
+  const [signedInAccount,setSignedInAccount]=useState(null);
+  const reminderHeading=useRef(null);
+
+  useEffect(()=>{
+    if(signedInAccount) reminderHeading.current?.focus();
+  },[signedInAccount]);
   const [saved,setSaved]=useState(false);
   const [copied,setCopied]=useState('');
 
-  function enter(user){onLogin(user); navigate('/citizen',{replace:true});}
+  function enter(user, destination='/citizen'){
+    onLogin({name:user.name,email:user.email});
+    navigate(destination,{replace:true});
+  }
 
   async function submit(event){
     event.preventDefault(); setError(''); setBusy(true);
     try {
       const result=await api('/'+mode,Object.fromEntries(new FormData(event.currentTarget)));
       if (register && result.recoveryCode) setAccount(result);
-      else enter(result);
+      else if (register) enter(result);
+      else setSignedInAccount(result);
     }
     catch(err){setError(err.message);} finally{setBusy(false);}
   }
@@ -39,6 +49,26 @@ function Auth({mode,onLogin}) {
     link.click();
     URL.revokeObjectURL(link.href);
   }
+
+  if(signedInAccount) return <main className="auth-wrap">
+    <section className="card auth recovery-reminder" aria-labelledby="recovery-reminder-title">
+      <span className="icon"><ShieldCheck size={23} aria-hidden="true"/></span>
+      <p role="status">You’re signed in.</p>
+      <h1 id="recovery-reminder-title" ref={reminderHeading} tabIndex={-1}>
+        Do you have your recovery code?
+      </h1>
+      <p>You’ll need your latest saved code if you forget your CIVIX AI password.</p>
+      <div className="recovery-choice-actions">
+        <button type="button" className="btn primary wide" onClick={()=>enter(signedInAccount)}>
+          Yes, continue to dashboard <ArrowRight size={17} aria-hidden="true"/>
+        </button>
+        <button type="button" className="btn outline wide" onClick={()=>enter(signedInAccount,'/citizen/security')}>
+          No, open Account security
+        </button>
+      </div>
+      <p className="auth-note">If you create a new code in Account security, save it privately. It will replace any previous code.</p>
+    </section>
+  </main>;
 
   if(account) return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>

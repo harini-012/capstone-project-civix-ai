@@ -55,6 +55,7 @@ export function AccountSecurity() {
         {code && <div className="recovery-code" role="status">
           <p>Your new code is below. Save it now. Your old code no longer works.</p>
           <code>{code}</code>
+          <Link className="btn outline recovery-next" to="/citizen">Continue to dashboard</Link>
         </div>}
       </section>
       <aside className="card panel security-info">
