@@ -3,10 +3,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-  --accent: #f5dc96;
-  --accent-hover: #efd084;
-  --accent-soft: #fffaf0;
-  --accent-line: #e9ca78;
+  --accent: #e3ab2f;
+  --accent-hover: #d29b1f;
+  --accent-soft: #fdf4dd;
+  --accent-line: #f0d695;
   --accent-ink: #2b2d31;
 
   --ink: #2b2d31;
@@ -31,7 +31,7 @@
   --radius-sm: 7px;
   --shadow: 0 1px 2px rgba(43, 45, 49, .05), 0 4px 14px rgba(43, 45, 49, .05);
   --shadow-lift: 0 2px 6px rgba(43, 45, 49, .06), 0 14px 32px rgba(43, 45, 49, .10);
-  --focus: 0 0 0 3px rgb(233 202 120 / 45%);
+  --focus: 0 0 0 3px rgba(227, 171, 47, .22);
   color-scheme: light;
 }
 
@@ -234,7 +234,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .auth-wrap::before {
   content: ""; grid-row: 1; min-height: 100%;
   background:
-    linear-gradient(160deg, rgb(43 45 49 / 14%) 0%, rgb(43 45 49 / 4%) 100%),
+    linear-gradient(160deg, rgba(43, 45, 49, .35) 0%, rgba(227, 171, 47, .55) 100%),
     url('/civic-hall.jpg') center 35% / cover no-repeat;
 }
 /* Right: form column */
@@ -254,7 +254,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .auth-note {
   margin-top: 14px; padding: 11px 13px; font-size: .86rem; line-height: 1.55;
   background: var(--amber-soft); color: var(--amber-ink); border-radius: var(--radius-sm);
-  border-left: 3px solid var(--accent-line);
+  border-left: 3px solid #e3ab2f;
 }
 .recovery-code {
   margin-top: 18px; padding: 15px 17px; border-radius: var(--radius-sm);
@@ -513,12 +513,26 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
-/* Recovery reminder after sign-in */
-.recovery-reminder .recovery-choice-actions {
-  display: grid;
-  gap: 10px;
-  margin-top: 22px;
+/* Sign-in and registration photo: light, neutral tint */
+.auth-wrap::before {
+  background-image:
+    linear-gradient(160deg, rgb(43 45 49 / 14%), rgb(43 45 49 / 4%)),
+    url('/civic-hall.jpg');
 }
-.recovery-reminder h1:focus { outline: none; }
-.recovery-reminder .auth-note { margin-top: 16px; }
-.recovery-next { margin-top: 14px; }
+
+/* Homepage callout: pale cream with a soft gold button */
+.cta-inner {
+  background-color: #fffaf0;
+  border-color: #eee2c6;
+}
+
+.cta-inner .pill {
+  background-color: #f5dc96;
+  border-color: #e9ca78;
+  color: #2b2d31;
+}
+
+.cta-inner .pill:hover {
+  background-color: #efd084;
+  border-color: #dfbb63;
+}
