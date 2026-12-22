@@ -82,12 +82,6 @@ function App() {
   return (
     <>
       <header className="topbar">
-        <div className="utility-bar">
-          <div>
-            <span>CIVIX AI</span>
-          </div>
-        </div>
-
         <div className="top-inner">
           <Brand />
 
@@ -234,7 +228,7 @@ function App() {
         </div>
 
         <div className="footer-bottom">
-          <p>CIVIX AI · Academic demonstration</p>
+          <p>CIVIX AI </p>
         </div>
       </footer>
     </>
