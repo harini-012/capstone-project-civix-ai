@@ -42,17 +42,18 @@ export function AccountSecurity() {
   }
 
   return <>
-    <Heading title="Account security" subtitle="Set up a recovery code for this CIVIX AI account."/>
+    <Heading title="Account security" subtitle="Replace a lost or used recovery code while you can still sign in."/>
     <section className="card panel security-card">
       <h2>One-time recovery code</h2>
-      <p>Save the code in a password manager or another private place. Creating a new code replaces the previous one.</p>
+      <p>If you still have your saved code, you can keep using it until it is used for a reset. Choose this option if you lost it or already used it.</p>
+      <p className="auth-note">Generating a new code immediately invalidates the previous one. Save the new code somewhere private.</p>
       <form onSubmit={submit}>
         <PasswordField label="Current password"/>
         <ErrorNote message={error}/>
-        <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Generate recovery code'}</button>
+        <button className="btn primary" disabled={busy}>{busy ? 'Creating…' : 'Generate replacement code'}</button>
       </form>
       {code && <div className="recovery-code" role="status">
-        <p>Save this code before leaving the page.</p>
+        <p>Save this new code before leaving. Your previous code is now invalid.</p>
         <code>{code}</code>
       </div>}
     </section>
@@ -86,7 +87,7 @@ export default function PasswordRecovery({onReset}) {
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
     <h1>Reset your CIVIX AI password</h1>
-    <p>Enter the recovery code you saved when you created your account.</p>
+    <p>Enter your registered email and the most recent recovery code you saved at registration or in Account security.</p>
     {notice ? <p className="success" role="status">{notice}</p> : <form onSubmit={submit}>
       <label>Email address<input type="email" name="email" autoComplete="email" maxLength={254} required/></label>
       <label>Recovery code<input name="code" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={64} required/></label>
@@ -95,6 +96,7 @@ export default function PasswordRecovery({onReset}) {
       <ErrorNote message={error}/>
       <button className="btn primary wide" disabled={busy}>{busy ? 'Resetting…' : 'Reset password'}</button>
     </form>}
+    {!notice && <p className="auth-note">Without a saved code, you can replace it only while you can still sign in. Password reset emails are unavailable on this portal.</p>}
     <p className="auth-switch"><Link to="/login">Back to sign in</Link></p>
   </div></main>;
 }

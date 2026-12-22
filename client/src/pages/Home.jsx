@@ -35,14 +35,15 @@ export default function Home({ user }) {
 
   return (
     <main className="home">
-      <section className="hero">
+      <section className="hero" aria-labelledby="portal-title">
         <div className="wrap">
-          <h1>Civic support when you need it</h1>
+          <h1 id="portal-title">Citizen grievance services</h1>
           <p>Report a problem in your neighbourhood, get a reference number and follow what happens next.</p>
           <div className="hero-actions">
             <Link className="pill" to={user ? '/citizen/report' : '/register'}>Report an issue</Link>
             <Link className="pill ghost" to={user ? '/citizen/complaints' : '/login'}>Track my complaints</Link>
           </div>
+          <a className="hero-browse" href="#services">Browse report categories</a>
         </div>
       </section>
 

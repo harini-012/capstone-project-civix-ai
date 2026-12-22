@@ -20,7 +20,8 @@ function Auth({mode,onLogin}) {
     event.preventDefault(); setError(''); setBusy(true);
     try {
       const result=await api('/'+mode,Object.fromEntries(new FormData(event.currentTarget)));
-      if(result.recoveryCode) setAccount(result); else enter(result);
+      if (register && result.recoveryCode) setAccount(result);
+      else enter(result);
     }
     catch(err){setError(err.message);} finally{setBusy(false);}
   }
@@ -42,8 +43,9 @@ function Auth({mode,onLogin}) {
   if(account) return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
     <h1>Save your recovery code</h1>
-    <p>You need this code to reset a forgotten password. It is shown only once.</p>
+    <p>Your account was created. Save this one-time code before continuing. You can use it with your registered email to reset your CIVIX AI password. No email is sent.</p>
     <div className="recovery-code"><code>{account.recoveryCode}</code></div>
+    <p className="auth-note">Keep this code private. If you lose it while you can still sign in, you can replace it in Account security.</p>
     <div className="inline-actions code-actions">
       <button type="button" className="btn outline" onClick={copy}><Copy size={17}/> Copy code</button>
       <button type="button" className="btn outline" onClick={download}><Download size={17}/> Download code</button>
@@ -56,14 +58,19 @@ function Auth({mode,onLogin}) {
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
     <h1>{register?'Create a citizen account':'Sign in to CIVIX AI'}</h1>
-    <p>{register?'Create an account to submit reports and follow their progress.':'Access your reports, timelines, and notifications.'}</p>
+    <p>{register ? 'Create an account to submit reports and follow their progress.' : 'Sign in with your registered email to manage your complaints.'}</p>
     <form onSubmit={submit}>
       {register&&<label>Full name<input name="name" minLength={2} maxLength={80} autoComplete="name" required/></label>}
       <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
       <PasswordField newPassword={register}/>
-      {!register && <p className="auth-switch"><Link to="/forgot-password">Forgot password?</Link></p>}
       <ErrorNote message={error}/><button className="btn primary wide" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'} <ArrowRight size={17}/></button>
     </form>
+    {register
+      ? <p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p>
+      : <div className="auth-help">
+          <Link className="btn outline wide" to="/forgot-password">Forgot password?</Link>
+          <p>Use your saved recovery code to set a new CIVIX AI password.</p>
+        </div>}
     <p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'}</Link></p>
   </div></main>;
 }

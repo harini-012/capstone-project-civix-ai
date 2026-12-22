@@ -22,13 +22,13 @@ function App(){
   useEffect(()=>{api('/session').then(setUser).catch(err=>{if(err.status!==401)setSessionError(err.message);}).finally(()=>setLoading(false));},[]);
   async function logout(){try{await api('/logout',{});setUser(null);navigate('/');}catch(err){setSessionError(err.message);}}
   const protectedPage=content=>loading?<main className="waiting" role="status">Opening citizen workspace…</main>:user?<Portal user={user} logout={logout}>{content}</Portal>:<Navigate to="/login" replace/>;
-  return <><a href="#content" className="skip">Skip to content</a><header className="topbar"><div className="top-inner"><Brand/><nav aria-label="Public navigation">
+  return <><header className="topbar"><div className="utility-bar"><div><span>CIVIX AI · Academic demonstration</span><a href="#content">Skip to main content</a></div></div><div className="top-inner"><Brand/><nav aria-label="Public navigation">
   <Link to="/">Home</Link>
   <a href="/#services">Services</a>
   <a href="/#how">How it works</a>
   {user
     ? <Link className="btn primary" to="/citizen">My dashboard</Link>
-    : <><Link to="/login">Sign in</Link><Link className="btn outline" to="/register">Register</Link></>}
+    : <><Link to="/register">Register</Link><Link className="btn primary" to="/login">Sign in</Link></>}
 </nav></div></header>
     <div id="content" tabIndex={-1}><ErrorNote message={sessionError}/><Routes>
       <Route path="/" element={<Home user={user}/>}/>
