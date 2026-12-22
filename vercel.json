@@ -1,9 +1,8 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://YOUR-EXPRESS-SERVICE.onrender.com/api/:path*"
+      "destination": "https://capstone-project-civix-ai.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
