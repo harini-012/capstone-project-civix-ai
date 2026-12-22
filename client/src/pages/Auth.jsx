@@ -1,13 +1,15 @@
 import React, {useEffect,useRef,useState} from 'react';
-import {Link,useNavigate} from 'react-router-dom';
+import {Link,useNavigate,useSearchParams} from 'react-router-dom';
 import {ShieldCheck,ArrowRight,Copy,Download} from 'lucide-react';
 import {api} from '../api';
 import {ErrorNote} from '../components';
 import {PasswordField} from './PasswordRecovery';
 
-function Auth({mode,onLogin}) {
+function Auth({mode,onLogin,onOfficerLogin}) {
   const register=mode==='register';
   const navigate=useNavigate();
+  const [params,setParams]=useSearchParams();
+  const officer=!register && params.get('role')==='officer';
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [account,setAccount]=useState(null);
@@ -28,7 +30,14 @@ function Auth({mode,onLogin}) {
   async function submit(event){
     event.preventDefault(); setError(''); setBusy(true);
     try {
-      const result=await api('/'+mode,Object.fromEntries(new FormData(event.currentTarget)));
+      const credentials=Object.fromEntries(new FormData(event.currentTarget));
+      if(officer){
+        await api('/officer/login',credentials);
+        onOfficerLogin(await api('/officer/session'));
+        navigate('/officer',{replace:true});
+        return;
+      }
+      const result=await api('/'+mode,credentials);
       if (register && result.recoveryCode) setAccount(result);
       else if (register) enter(result);
       else setSignedInAccount(result);
@@ -87,9 +96,18 @@ function Auth({mode,onLogin}) {
 
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
-    <h1>{register?'Create a citizen account':'Sign in to CIVIX AI'}</h1>
-    <p>{register ? 'Create an account to submit reports and follow their progress.' : 'Sign in with your registered email to manage your complaints.'}</p>
-    <form onSubmit={submit}>
+    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':'Sign in to CIVIX AI'}</h1>
+    <p>{register ? 'Create an account to submit reports and follow their progress.' : officer ? 'Use the staff account issued for grievance review.' : 'Sign in with your registered email to manage your complaints.'}</p>
+    {!register&&<label className="auth-role">Account role
+      <select value={officer?'officer':'citizen'} disabled={busy} onChange={event=>{
+        setError('');
+        setParams(event.target.value==='officer'?{role:'officer'}:{},{replace:true});
+      }}>
+        <option value="citizen">Citizen</option>
+        <option value="officer">Public Grievance Officer</option>
+      </select>
+    </label>}
+    <form key={officer?'officer':'citizen'} onSubmit={submit}>
       {register&&<label>Full name<input name="name" minLength={2} maxLength={80} autoComplete="name" required/></label>}
       <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
       <PasswordField newPassword={register}/>
@@ -97,11 +115,11 @@ function Auth({mode,onLogin}) {
     </form>
     {register
       ? <p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p>
-      : <div className="auth-help">
+      : !officer && <div className="auth-help">
           <Link className="btn outline wide" to="/forgot-password">Forgot password?</Link>
           <p>Use your saved recovery code to set a new CIVIX AI password.</p>
         </div>}
-    <p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'}</Link></p>
+    {!officer&&<p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'}</Link></p>}
   </div></main>;
 }
 
