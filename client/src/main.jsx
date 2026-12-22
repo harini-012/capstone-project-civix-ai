@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Menu, X } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import {
   BrowserRouter,
@@ -6,6 +7,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
 } from 'react-router-dom';
 
@@ -28,6 +30,12 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   useEffect(() => {
     api('/session')
@@ -76,14 +84,29 @@ function App() {
       <header className="topbar">
         <div className="utility-bar">
           <div>
-            <span>CIVIX AI · Academic demonstration</span>
+            <span>CIVIX AI</span>
           </div>
         </div>
 
         <div className="top-inner">
           <Brand />
 
-          <nav aria-label="Public navigation">
+          <button
+            type="button"
+            className="menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="public-nav"
+            onClick={() => setMenuOpen(open => !open)}
+          >
+            {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+            <span className="sr-only">{menuOpen ? 'Close menu' : 'Open menu'}</span>
+          </button>
+
+          <nav
+            id="public-nav"
+            className={menuOpen ? 'public-nav open' : 'public-nav'}
+            aria-label="Public navigation"
+          >
             <Link to="/">Home</Link>
             <a href="/#services">Services</a>
             <a href="/#how">How it works</a>

@@ -37,13 +37,14 @@ export default function Home({ user }) {
     <main className="home">
       <section className="hero" aria-labelledby="portal-title">
         <div className="wrap">
+          <span className="eyebrow">Citizen grievance portal</span>
           <h1 id="portal-title">Citizen grievance services</h1>
           <p>Report a problem in your neighbourhood, get a reference number and follow what happens next.</p>
           <div className="hero-actions">
             <Link className="pill" to={user ? '/citizen/report' : '/register'}>Report an issue</Link>
             <Link className="pill ghost" to={user ? '/citizen/complaints' : '/login'}>Track my complaints</Link>
           </div>
-          <a className="hero-browse" href="#services">Browse report categories</a>
+          <a className="hero-browse" href="#services">Browse report categories →</a>
         </div>
       </section>
 
@@ -52,8 +53,10 @@ export default function Home({ user }) {
           {figures.map(([Icon, label, value]) => (
             <div key={label}>
               <Icon size={30} aria-hidden="true" />
-              <strong>{value ?? '–'}</strong>
-              <span>{label}</span>
+              <div>
+                <strong>{value ?? '–'}</strong>
+                <span>{label}</span>
+              </div>
             </div>
           ))}
         </div>
@@ -85,6 +88,18 @@ export default function Home({ user }) {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section className="cta-band" aria-label="Report an issue">
+        <div className="wrap">
+          <div className="cta-inner">
+            <div>
+              <h2>Seen a problem near you?</h2>
+              <p>Tell the department once, keep your reference number and follow every step until it is fixed.</p>
+            </div>
+            <Link className="pill" to={user ? '/citizen/report' : '/register'}>Report an issue</Link>
+          </div>
         </div>
       </section>
     </main>
