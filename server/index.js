@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { ObjectId } from 'mongodb';
 import { connect } from './db.js';
 import { installPasswordReset } from './password-reset.js';
+import { installOfficer } from './officer.js';
 
 const { SESSION_SECRET, GROQ_API_KEY } = process.env;
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
@@ -123,6 +124,7 @@ function login(res, user, extra = {}) {
 }
 
 installPasswordReset(app, users, cookie, citizen);
+const citizenCaseViews = await installOfficer(app, db, cookie);
 
 app.get('/api/health', async (_req, res) => {
   await db.command({ ping: 1 });
@@ -211,7 +213,7 @@ app.get('/api/complaints', citizen, async (req, res) => {
     .sort({ createdAt: -1 })
     .toArray();
 
-  res.json(reports.map(visible));
+  res.json((await citizenCaseViews(reports)).map(visible));
 });
 
 function parsePhoto(photo) {
@@ -304,7 +306,7 @@ app.get('/api/complaints/:reference', citizen, async (req, res) => {
   });
 
   if (!report) return fail(res, 404, 'Complaint not found.');
-  res.json(visible(report));
+  res.json(visible((await citizenCaseViews([report]))[0]));
 });
 
 app.get('/api/complaints/:reference/photo', citizen, async (req, res) => {
@@ -323,9 +325,14 @@ app.post('/api/complaints/:reference/review', citizen, writeLimit, async (req, r
     return fail(res, 400, 'Enter a review reason of 10–500 characters.');
   }
 
+  const report = await complaints.findOne(filter(req), {projection:{'photo.data':0}});
+  if (!report) return fail(res,404,'Complaint not found.');
+  if ((await citizenCaseViews([report]))[0].status !== 'Resolved') {
+    return fail(res,409,'Review is available once for a resolved complaint.');
+  }
   const request = { reason, at: new Date() };
   const result = await complaints.findOneAndUpdate(
-    { ...filter(req), status: 'Resolved', review: { $exists: false } },
+    { ...filter(req), review: { $exists: false } },
     {
       $set: { review: request },
       $push: { timeline: { label: 'Review requested', at: request.at } },
@@ -340,7 +347,7 @@ app.post('/api/complaints/:reference/review', citizen, writeLimit, async (req, r
       : fail(res, 404, 'Complaint not found.');
   }
 
-  res.json(visible(result));
+  res.json(visible((await citizenCaseViews([result]))[0]));
 });
 
 app.post('/api/assistant', citizen, aiLimit, async (req, res) => {

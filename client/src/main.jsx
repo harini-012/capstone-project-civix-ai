@@ -24,6 +24,7 @@ import Notifications from './pages/Notifications';
 import PasswordRecovery, { AccountSecurity } from './pages/PasswordRecovery';
 
 import './style.css';
+import Officer from './pages/Officer';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -213,6 +214,7 @@ function App() {
               </main>
             }
           />
+          <Route path="/officer/*" element={<Officer />} />
         </Routes>
       </div>
 

@@ -1,0 +1,233 @@
+import {randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
+import {promisify} from 'node:util';
+import jwt from 'jsonwebtoken';
+import {ObjectId} from 'mongodb';
+import {rateLimit} from 'express-rate-limit';
+
+const deriveKey = promisify(scrypt);
+const role = 'grievance-officer';
+const sessionName = 'civix_officer';
+const departments = [
+  'Public Grievance', 'Education', 'Healthcare', 'Government Schemes & Finance',
+  'Transport & Infrastructure', 'Agriculture', 'Disaster & Emergency Management',
+  'Employment & Skill Development', 'Land & Property Administration', 'Environmental Monitoring',
+];
+const clean = value => typeof value === 'string' ? value.trim() : '';
+const error = (res, status, message) => res.status(status).json({error:message});
+const reference = () => 'CASE-' + randomBytes(6).toString('hex').toUpperCase();
+const summary = {photo:0, owner:0};
+const event = label => ({label, at:new Date()});
+const limit = rateLimit({windowMs:15*60_000,limit:20,
+  handler:(_req,res)=>error(res,429,'Too many attempts. Try again later.')});
+
+export async function installOfficer(app, db, cookie) {
+  const users = db.collection('users');
+  const complaints = db.collection('complaints');
+  const cases = db.collection('cases');
+  await cases.createIndex({reference:1},{unique:true});
+  await cases.createIndex({complaints:1},{unique:true});
+  const secret = process.env.SESSION_SECRET;
+  const demo = process.env.OFFICER_DEMO_EVIDENCE === 'true';
+
+  async function officer(req,res,next) {
+    const token = req.headers.cookie?.split(';').map(item=>item.trim())
+      .find(item=>item.startsWith(sessionName+'='))?.slice(sessionName.length+1);
+    let claims;
+    try {
+      claims = jwt.verify(token,secret,{algorithms:['HS256'],audience:role});
+      if (!ObjectId.isValid(claims.sub)) throw new Error('Invalid session');
+    } catch {return error(res,401,'Sign in to the officer workspace.');}
+    const account = await users.findOne({_id:new ObjectId(claims.sub),role},
+      {projection:{name:1,email:1,sessionVersion:1}});
+    if (!account || (account.sessionVersion??0)!==(claims.version??0)) {
+      return error(res,401,'Sign in to the officer workspace.');
+    }
+    req.officer=account;
+    next();
+  }
+
+  app.post('/api/officer/login',limit,async(req,res)=>{
+    const email=clean(req.body?.email).toLowerCase();
+    const password=req.body?.password;
+    if(email.length>254 || typeof password!=='string' || password.length>128) {
+      return error(res,401,'Officer email or password is incorrect.');
+    }
+    const account=await users.findOne({email,role});
+    const actual=await deriveKey(password,account?.salt||'civix-officer-placeholder',64);
+    const saved=Buffer.from(account?.password||'','hex');
+    if(saved.length!==actual.length || !timingSafeEqual(saved,actual)) {
+      return error(res,401,'Officer email or password is incorrect.');
+    }
+    const token=jwt.sign({version:account.sessionVersion??0},secret,{
+      subject:String(account._id),audience:role,algorithm:'HS256',expiresIn:'8h'
+    });
+    res.cookie(sessionName,token,{...cookie,maxAge:8*60*60_000})
+      .json({name:account.name,email:account.email});
+  });
+  app.post('/api/officer/logout',(_req,res)=>res.clearCookie(sessionName,cookie).json({ok:true}));
+  app.get('/api/officer/session',officer,(req,res)=>res.json({
+    name:req.officer.name,departments,demo
+  }));
+  app.get('/api/officer/dashboard',officer,async(_req,res)=>{
+    const [total,linked,open,waiting]=await Promise.all([
+      complaints.countDocuments(),
+      cases.aggregate([{$project:{number:{$size:'$complaints'}}},{$group:{_id:null,total:{$sum:'$number'}}}]).toArray(),
+      cases.countDocuments({status:'In Progress'}),
+      cases.aggregate([{$unwind:'$tasks'},{$match:{'tasks.status':'Awaiting verification'}},{$count:'total'}]).toArray()
+    ]);
+    res.json({newReports:Math.max(0,total-(linked[0]?.total??0)),open,waiting:waiting[0]?.total??0});
+  });
+  app.get('/api/officer/complaints',officer,async(_req,res)=>{
+    const rows=await complaints.find({}, {projection:summary}).sort({createdAt:-1}).limit(200).toArray();
+    const linked=await cases.find({complaints:{$in:rows.map(row=>row.reference)}},
+      {projection:{reference:1,complaints:1,status:1}}).toArray();
+    const membership=new Map(linked.flatMap(item=>item.complaints.map(ref=>[ref,item])));
+    res.json(rows.map(row=>({...row,caseReference:membership.get(row.reference)?.reference,
+      status:membership.get(row.reference)?.status??row.status})));
+  });
+  app.get('/api/officer/complaints/:ref',officer,async(req,res)=>{
+    const report=await complaints.findOne({reference:req.params.ref},{projection:{owner:0,'photo.data':0}});
+    if(!report)return error(res,404,'Complaint not found.');
+    const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1}});
+    res.json({...report,caseReference:linked?.reference,hasPhoto:Boolean(report.photo)});
+  });
+  app.get('/api/officer/complaints/:ref/photo',officer,async(req,res)=>{
+    const report=await complaints.findOne({reference:req.params.ref},{projection:{photo:1}});
+    if(!report?.photo)return error(res,404,'Photo not found.');
+    res.type(report.photo.type).send(Buffer.from(report.photo.data.buffer));
+  });
+  app.post('/api/officer/complaints/:ref/suggest',officer,limit,async(req,res)=>{
+    const report=await complaints.findOne({reference:req.params.ref},{projection:summary});
+    if(!report)return error(res,404,'Complaint not found.');
+    const recent=await complaints.find({
+      reference:{$ne:report.reference},
+      createdAt:{$gte:new Date(+new Date(report.createdAt)-7*86400_000),$lte:new Date(+new Date(report.createdAt)+7*86400_000)}
+    },{projection:{reference:1,title:1,location:1,description:1}}).sort({createdAt:-1}).limit(60).toArray();
+    const words=text=>new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
+    const query=words(report.title+' '+report.description+' '+report.location);
+    const candidates=recent.map(item=>{
+      const terms=words(item.title+' '+item.description+' '+item.location);
+      const overlap=[...terms].filter(word=>query.has(word)).length;
+      return {reference:item.reference,title:item.title,location:item.location,score:overlap/Math.max(1,query.size+terms.size-overlap)};
+    }).filter(item=>item.score>=.15).sort((a,b)=>b.score-a.score).slice(0,5);
+    let department=null;
+    const {AI_SERVICE_URL,AI_SERVICE_TOKEN}=process.env;
+    if(AI_SERVICE_URL && AI_SERVICE_TOKEN){
+      try {
+        const response=await fetch(new URL('/officer-routing',AI_SERVICE_URL),{
+          method:'POST',signal:AbortSignal.timeout(25_000),
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+AI_SERVICE_TOKEN},
+          body:JSON.stringify({description:report.title+'\n'+report.description})
+        });
+        if(response.ok){
+          const result=await response.json();
+          if(departments.includes(result.department))department=result.department;
+        }
+      } catch { /* Manual routing remains available. */ }
+    }
+    res.json({department,candidates});
+  });
+  app.get('/api/officer/cases',officer,async(_req,res)=>{
+    res.json(await cases.find({},{projection:{timeline:0}}).sort({createdAt:-1}).limit(200).toArray());
+  });
+  app.get('/api/officer/verification',officer,async(_req,res)=>{
+    const rows=await cases.find({'tasks.status':'Awaiting verification'},{projection:{reference:1,title:1,tasks:1}}).limit(200).toArray();
+    res.json(rows.flatMap(item=>item.tasks.filter(task=>task.status==='Awaiting verification')
+      .map(task=>({...task,caseReference:item.reference,caseTitle:item.title}))));
+  });
+  app.get('/api/officer/cases/:ref',officer,async(req,res)=>{
+    const item=await cases.findOne({reference:req.params.ref});
+    if(!item)return error(res,404,'Case not found.');
+    const reports=await complaints.find({reference:{$in:item.complaints}},
+      {projection:{reference:1,title:1,location:1}}).toArray();
+    res.json({...item,reports});
+  });
+  app.post('/api/officer/cases',officer,async(req,res)=>{
+    const complaint=clean(req.body?.complaint);
+    const report=await complaints.findOne({reference:complaint},{projection:{title:1,status:1}});
+    if(!report)return error(res,404,'Complaint not found.');
+    if(report.status==='Resolved')return error(res,409,'This complaint is already resolved.');
+    const item={reference:reference(),title:report.title,complaints:[complaint],status:'In Progress',
+      tasks:[],createdAt:new Date(),timeline:[event('Case opened')],revision:0};
+    try{await cases.insertOne(item);}catch(err){
+      if(err.code===11000)return error(res,409,'This complaint is already linked. Refresh the page.');
+      throw err;
+    }
+    res.status(201).json({reference:item.reference});
+  });
+  app.post('/api/officer/cases/:ref/link',officer,async(req,res)=>{
+    const complaint=clean(req.body?.complaint);
+    const report=await complaints.findOne({reference:complaint},{projection:{status:1}});
+    if(!report)return error(res,404,'Complaint not found.');
+    if(report.status==='Resolved')return error(res,409,'This complaint is already resolved.');
+    try {
+      const result=await cases.updateOne({reference:req.params.ref,status:'In Progress',complaints:{$ne:complaint}},
+        {$addToSet:{complaints:complaint},$push:{timeline:event('Related complaint linked')},$inc:{revision:1}});
+      if(!result.modifiedCount)return error(res,409,'Choose an open case that does not already contain this complaint.');
+    } catch(err){
+      if(err.code===11000)return error(res,409,'This complaint belongs to another case.');
+      throw err;
+    }
+    res.json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/tasks',officer,async(req,res)=>{
+    const department=clean(req.body?.department);
+    const title=clean(req.body?.title);
+    if(!departments.includes(department)||title.length<3||title.length>140) {
+      return error(res,400,'Select a department and enter a task of 3–140 characters.');
+    }
+    const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned'};
+    const result=await cases.updateOne({reference:req.params.ref,status:'In Progress','tasks.39':{$exists:false}},
+      {$push:{tasks:task,timeline:event('Task assigned to '+department)},$inc:{revision:1}});
+    if(!result.modifiedCount)return error(res,409,'The case is closed, unavailable, or has reached its task limit.');
+    res.status(201).json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/tasks/:id',officer,async(req,res)=>{
+    const action=clean(req.body?.action);
+    const note=clean(req.body?.note);
+    if(!['verify','return','demo-evidence'].includes(action))return error(res,400,'Choose a valid action.');
+    if(action==='demo-evidence'&&!demo)return error(res,403,'Sample evidence is disabled.');
+    if(action==='return'&&(note.length<5||note.length>500))return error(res,400,'Enter a reason of 5–500 characters.');
+    const item=await cases.findOne({reference:req.params.ref,status:'In Progress'});
+    if(!item)return error(res,404,'Open case not found.');
+    const task=item.tasks.find(task=>task.id===req.params.id);
+    const allowed=action==='demo-evidence'
+      ? ['Assigned','Returned'].includes(task?.status)
+      : task?.status==='Awaiting verification' && typeof task.evidence?.note==='string' && task.evidence.note.trim().length>0;
+    if(!allowed)return error(res,409,'This task is no longer ready for that action.');
+    const status=action==='verify'?'Verified':action==='return'?'Returned':'Awaiting verification';
+    const tasks=item.tasks.map(row=>row.id===task.id?{
+      ...row,status,
+      ...(action==='demo-evidence'?{evidence:{note:'Simulated departmental completion for the capstone demonstration.',demo:true}}:{}),
+      ...(action==='return'?{returnReason:note}:{}),
+      ...(action==='verify'?{verifiedAt:new Date(),verifiedBy:req.officer._id}:{})
+    }:row);
+    const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},
+      {$set:{tasks},$push:{timeline:event(task.title+' — '+status)},$inc:{revision:1}});
+    if(!result.modifiedCount)return error(res,409,'Another officer updated this case. Refresh and retry.');
+    res.json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/close',officer,async(req,res)=>{
+    const result=await cases.updateOne({
+      reference:req.params.ref,status:'In Progress','tasks.0':{$exists:true},
+      tasks:{$not:{$elemMatch:{status:{$ne:'Verified'}}}}
+    },{$set:{status:'Resolved',closedAt:new Date()},$push:{timeline:event('Case resolved after verification')},$inc:{revision:1}});
+    if(!result.modifiedCount)return error(res,409,'Verify every assigned task before closing this case.');
+    res.json({ok:true});
+  });
+
+  return async function citizenCaseViews(reports) {
+    if(!reports.length)return [];
+    const found=await cases.find({complaints:{$in:reports.map(report=>report.reference)}}).toArray();
+    const byReference=new Map(found.flatMap(item=>item.complaints.map(ref=>[ref,item])));
+    return reports.map(report=>{
+      const item=byReference.get(report.reference);
+      if(!item)return report;
+      const timeline=[...(report.timeline||[]),...item.timeline]
+        .filter(entry=>new Date(entry.at)>=new Date(report.createdAt))
+        .sort((a,b)=>new Date(a.at)-new Date(b.at));
+      return {...report,caseReference:item.reference,status:item.status,timeline,
+        tasks:item.tasks.map(({title,department,status})=>({title,department,status}))};
+    });
+  };
+}

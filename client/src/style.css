@@ -536,3 +536,30 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
   background-color: #efd084;
   border-color: #dfbb63;
 }
+/* Grievance officer workspace */
+.officer-portal { width: min(100%, 1200px); margin: auto; padding: 24px; }
+.officer-portal > .workspace { width: 100%; padding-inline: 0; }
+.officer-sidebar {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px 20px; padding: 12px 16px; margin-bottom: 18px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.officer-sidebar nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.officer-sidebar nav a {
+  display: inline-flex; align-items: center; min-height: 42px; padding: 8px 10px;
+  color: var(--ink); text-decoration: none; border-radius: 6px;
+}
+.officer-sidebar nav a:hover, .officer-sidebar nav a.active {
+  background: var(--accent-soft, #edf1f8); color: var(--ink);
+}
+.officer-portal .metric { text-decoration: none; }
+.officer-filters { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+.officer-next, .officer-task { margin-top: 18px; }
+.officer-next form, .officer-task form { margin-top: 12px; }
+.officer-task { padding-top: 14px; border-top: 1px solid var(--line); }
+.officer-task .btn, .officer-next .btn, .officer-portal .detail-grid .btn { margin-top: 8px; }
+.officer-suggestions { margin-top: 12px; }
+@media (max-width: 600px) {
+  .officer-portal { padding: 16px; }
+  .officer-filters { grid-template-columns: 1fr; gap: 0; }
+}
