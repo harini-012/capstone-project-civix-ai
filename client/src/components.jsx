@@ -2,7 +2,7 @@ import React from 'react';
 import {Link,NavLink} from 'react-router-dom';
 import {Landmark,LayoutDashboard,FilePlus2,ClipboardList,Bell,LogOut,Inbox,ArrowRight,ShieldCheck} from 'lucide-react';
 
-const Brand=()=> <Link className="brand" to="/"><span><Landmark size={19}/></span>CIVIX<span className="word-ai">AI</span></Link>;
+const Brand=({to='/'})=> <Link className="brand" to={to}><span><Landmark size={19}/></span>CIVIX<span className="word-ai">AI</span></Link>;
 const Status=({value})=><span className={'status '+(value==='Resolved'?'resolved':value==='Submitted'?'submitted':'')}><i/>{value}</span>;
 const ErrorNote=({message})=>message && <p className="error" role="alert">{message}</p>;
 
@@ -11,15 +11,18 @@ const navItems=[['/citizen','Overview',LayoutDashboard],['/citizen/report','Repo
 function Portal({user,logout,children}) {
   return <div className="portal">
     <header className="subnav">
+      <div className="subnav-top">
       <div className="subnav-left">
+        <Brand to="/citizen"/>
         <span className="workspace-label">Citizen workspace</span>
-        <nav className="tabs" aria-label="Citizen navigation">{navItems.map(([url,name,Icon])=><NavLink end={url==='/citizen'} to={url} key={url}><Icon size={16}/><span>{name}</span></NavLink>)}</nav>
       </div>
       <div className="profile">
         <span>{user.name.slice(0,1).toUpperCase()}</span>
         <div><strong>{user.name}</strong><small>Citizen account</small></div>
         <button type="button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>
       </div>
+      </div>
+      <nav className="tabs" aria-label="Citizen navigation">{navItems.map(([url,name,Icon])=><NavLink end={url==='/citizen'} to={url} key={url}><Icon size={16}/><span>{name}</span></NavLink>)}</nav>
     </header>
     <main className="workspace">{children}</main>
   </div>;

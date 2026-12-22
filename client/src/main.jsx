@@ -81,7 +81,7 @@ function App() {
 
   return (
     <>
-      <header className="topbar">
+      {!loading && !user && <header className="topbar">
         <div className="top-inner">
           <Brand />
 
@@ -105,27 +105,32 @@ function App() {
             <a href="/#services">Services</a>
             <a href="/#how">How it works</a>
 
-            {user ? (
-              <Link className="btn primary" to="/citizen">
-                My dashboard
-              </Link>
-            ) : (
-              <>
-                <Link to="/register">Register</Link>
-                <Link className="btn primary" to="/login">
-                  Sign in
-                </Link>
-              </>
-            )}
+            <Link to="/register">Register</Link>
+            <Link className="btn primary" to="/login">
+              Sign in
+            </Link>
           </nav>
         </div>
-      </header>
+      </header>}
 
       <div id="content">
         <ErrorNote message={sessionError} />
 
         <Routes>
-          <Route path="/" element={<Home user={user} />} />
+          <Route
+            path="/"
+            element={
+              loading ? (
+                <main className="waiting" role="status">
+                  Loading…
+                </main>
+              ) : user ? (
+                <Navigate to="/citizen" replace />
+              ) : (
+                <Home />
+              )
+            }
+          />
 
           <Route
             path="/login"
@@ -211,24 +216,14 @@ function App() {
         </Routes>
       </div>
 
-      <footer id="contact" className="portal-footer">
+      <footer className="portal-footer">
         <div className="footer-inner">
-          <div className="footer-brand">
-            <Brand />
-            <p>Report local issues and follow their progress.</p>
-          </div>
-
-          <nav aria-label="Footer navigation">
-            <a href="/#services">Report categories</a>
-            <a href="/#how">How it works</a>
-            <Link to={user ? '/citizen/complaints' : '/login'}>
-              Track complaints
-            </Link>
-          </nav>
-        </div>
-
-        <div className="footer-bottom">
-          <p>CIVIX AI </p>
+          <strong>CIVIX AI</strong>
+          <p>
+            CIVIX AI is a citizen grievance portal for reporting local problems such as damaged
+            roads, water leaks, uncollected garbage and faulty street lights. Each report gets a
+            reference number so you can follow its progress.
+          </p>
         </div>
       </footer>
     </>

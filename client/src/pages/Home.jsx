@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ClipboardList, Droplets, Lightbulb, Route, Trash2, Users } from 'lucide-react';
-import { api } from '../api';
+import { Droplets, Lightbulb, Route, Trash2 } from 'lucide-react';
 
 const services = [
   { icon: Route, title: 'Roads', text: 'Potholes, broken footpaths and damaged road signs.' },
@@ -17,21 +16,9 @@ const steps = [
 ];
 
 export default function Home({ user }) {
-  const [stats, setStats] = useState(null);
-
-  useEffect(() => {
-    api('/stats').then(setStats).catch(() => {});
-  }, []);
-
   useEffect(() => {
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
   }, []);
-
-  const figures = [
-    [Users, 'Registered citizens', stats?.citizens],
-    [ClipboardList, 'Reports filed', stats?.reports],
-    [CheckCircle2, 'Reports resolved', stats?.resolved],
-  ];
 
   return (
     <main className="home">
@@ -45,20 +32,6 @@ export default function Home({ user }) {
             <Link className="pill ghost" to={user ? '/citizen/complaints' : '/login'}>Track my complaints</Link>
           </div>
           <a className="hero-browse" href="#services">Browse report categories →</a>
-        </div>
-      </section>
-
-      <section className="stats" aria-label="Portal activity">
-        <div className="wrap">
-          {figures.map(([Icon, label, value]) => (
-            <div key={label}>
-              <Icon size={30} aria-hidden="true" />
-              <div>
-                <strong>{value ?? '–'}</strong>
-                <span>{label}</span>
-              </div>
-            </div>
-          ))}
         </div>
       </section>
 
