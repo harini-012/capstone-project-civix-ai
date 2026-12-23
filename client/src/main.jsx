@@ -26,6 +26,7 @@ import PasswordRecovery, { AccountSecurity } from './pages/PasswordRecovery';
 import Officer from './pages/Officer';
 import DepartmentWorkspace from './pages/DepartmentWorkspace';
 import './style.css';
+import './gov.css';
 
 function App() {
   const [user, setUser] = useState(null);
@@ -115,6 +116,7 @@ function App() {
   return (
     <>
       {!loading && !isOfficerPage && !isDepartmentPage && (!user || location.pathname === '/login') && <header className="topbar">
+        <div className="gov-strip"><div>Citizen grievance redressal portal</div></div>
         <div className="top-inner">
           <Brand />
 

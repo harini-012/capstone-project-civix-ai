@@ -54,6 +54,7 @@ function Details(){
   return <><Link className="back" to="/citizen/complaints"><ArrowLeft size={17}/> My complaints</Link>
     <ErrorNote message={error}/>{!report&&!error&&<p role="status">Loading complaint…</p>}
     {report&&<><Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
+      <ol className="tracker" aria-label="Complaint progress">{['Submitted','Assigned','Awaiting verification','Resolved'].map((step,i,all)=><li key={step} className={i<all.indexOf(report.status)||report.status==='Resolved'?'done':step===report.status?'current':''} aria-current={step===report.status?'step':undefined}>{step}</li>)}</ol>
       {location.state?.submitted&&<p className="success" role="status"><CheckCircle2 size={18}/> Complaint submitted. Your tracking reference is {report.reference}.</p>}
       {report.caseReference&&<p className="auth-note">Shared case {report.caseReference}. Use your own complaint reference to track this report.</p>}
       {clarifications.length>0&&<section className="card panel clarification-panel">

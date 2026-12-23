@@ -1,0 +1,64 @@
+/* Government-portal layer. Loaded after style.css; delete the import to undo. */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&display=swap');
+:root{--navy-band:#2b2d31;--bg:#f4f5f6;--line:#d5d8dc;--line-strong:#a9aeb5;--muted:#4a4f57;--radius:4px;--radius-sm:3px;--shadow:none;--shadow-lift:none}
+body{font-family:"Noto Sans",system-ui,sans-serif;font-size:16px;line-height:1.55}
+h1{font-size:1.75rem;font-weight:700;letter-spacing:0}h2{font-size:1.25rem;letter-spacing:0}h3{font-size:1rem;letter-spacing:0}
+
+/* Header */
+.gov-strip{background:#fff;border-bottom:1px solid var(--line);font-size:.8rem}
+.gov-strip div{max-width:1120px;margin:auto;padding:4px 24px}
+.topbar,.subnav{background:var(--navy-band);border-bottom:4px solid var(--accent)}
+.top-inner,.subnav-top,.subnav .tabs,.workspace,.wrap,.footer-inner{max-width:1120px;margin-inline:auto;padding-inline:24px}
+.brand,.public-nav>a,.profile strong,.profile small,.workspace-label,.tabs a,.profile button,.menu-toggle{color:#fff}
+.public-nav>a:hover,.tabs a:hover{background:#44474d;color:#fff}
+.tabs a.active{background:#fff;color:var(--ink);border-radius:3px 3px 0 0}
+.brand>span:first-child{border-radius:50%}
+
+/* Buttons and fields */
+.btn,.pill,input,textarea,select{border-radius:3px}
+.btn,.pill{box-shadow:none;transform:none;font-weight:600}
+.public-nav>a.btn.primary{background:var(--accent);color:var(--ink)}
+input,textarea,select{border:1px solid var(--line-strong)}
+
+/* Home: left-aligned, one grid */
+.hero{min-height:0;padding:48px 0;background-size:cover;text-align:left}
+.hero .wrap{text-align:left;align-items:flex-start;margin-inline:auto}
+.hero h1{font-size:2.1rem;margin:0 0 8px}.hero p{margin-inline:0;max-width:60ch}
+.hero-actions{justify-content:flex-start}
+.eyebrow,.hero-browse{display:none}
+.band{padding:40px 0}.band.tinted{background:#fff;border-block:1px solid var(--line)}
+.band h2{text-align:left;margin:0 0 20px;padding-left:12px;border-left:4px solid var(--accent)}
+
+/* Workflow: numbered, connected steps */
+.step-list{display:grid;grid-template-columns:repeat(4,1fr);gap:0;padding:0;list-style:none;counter-reset:s}
+.step-list li{counter-increment:s;background:none;border:0;border-top:2px solid var(--line-strong);border-radius:0;padding:0 16px 0 0;text-align:left}
+.step-list li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;margin:-17px 0 12px;border-radius:50%;background:var(--navy-band);color:#fff;font-weight:700}
+.step-list h3::before{content:none}
+
+/* Categories: a service directory instead of icon cards */
+.service-grid{display:block;background:#fff;border:1px solid var(--line)}
+.service-grid article{display:grid;grid-template-columns:220px 1fr 280px;align-items:center;gap:16px;padding:14px 18px;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;box-shadow:none;transform:none}
+.service-grid article:last-child{border:0}
+.service-grid article:hover{transform:none;box-shadow:none;background:#fdf9ee}
+.service-grid article>svg{display:none}
+.service-grid h3,.service-grid p{margin:0}
+.service-grid .btn{margin:0;width:100%;justify-content:center;background:#fff;border:1px solid var(--navy-band)}
+
+/* Workspace cards, lists, status */
+.card{border:1px solid var(--line);box-shadow:none}
+.panel>h2,.panel-head{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:16px}
+.panel-head h2{margin:0}
+.metric{border-top:3px solid var(--navy-band)}.metric .icon,.report-row .icon{display:none}
+.status{border-radius:3px;font-weight:600}
+.tracker{display:flex;list-style:none;margin:0 0 20px;padding:0;background:#fff;border:1px solid var(--line);counter-reset:t}
+.tracker li{counter-increment:t;flex:1;padding:12px;border-bottom:4px solid var(--line);font-size:.9rem;color:var(--muted)}
+.tracker li::before{content:counter(t) ". "}
+.tracker li.done{border-color:var(--sage);color:var(--ink)}
+.tracker li.current{border-color:var(--accent);color:var(--ink);font-weight:700}
+
+@media (max-width:760px){
+.step-list{grid-template-columns:1fr;gap:24px}
+.service-grid article{grid-template-columns:1fr;gap:8px}
+.tracker{flex-direction:column}
+.public-nav.open{background:var(--navy-band)}
+}

@@ -10,9 +10,10 @@ const services = [
 ];
 
 const steps = [
-  ['Submit a report', 'Describe the issue, add a location and attach a photo if you have one.'],
-  ['Track progress', 'Use your complaint reference to see updates and departmental actions.'],
-  ['Review the outcome', 'If a resolved issue persists, ask for it to be reviewed.'],
+  ['Submitted', 'You describe the issue and receive a reference number.'],
+  ['Assigned', 'The complaint is sent to the responsible department.'],
+  ['Awaiting verification', 'The work is checked before the case is closed.'],
+  ['Resolved', 'You see the outcome and can ask for a review.'],
 ];
 
 export default function Home({ user }) {
@@ -35,6 +36,20 @@ export default function Home({ user }) {
         </div>
       </section>
 
+      <section className="band tinted" id="how">
+        <div className="wrap">
+          <h2>How your complaint is processed</h2>
+          <ol className="step-list">
+            {steps.map(([title, text]) => (
+              <li key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
       <section className="band" id="services">
         <div className="wrap">
           <h2>What you can report</h2>
@@ -51,20 +66,6 @@ export default function Home({ user }) {
               </article>
             ))}
           </div>
-        </div>
-      </section>
-
-      <section className="band tinted" id="how">
-        <div className="wrap">
-          <h2>How it works</h2>
-          <ol className="step-list">
-            {steps.map(([title, text]) => (
-              <li key={title}>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ol>
         </div>
       </section>
 
