@@ -12,6 +12,7 @@ const services = [
 const steps = [
   ['Submitted', 'You describe the issue and receive a reference number.'],
   ['Assigned', 'The complaint is sent to the responsible department.'],
+  ['In Progress', 'The department works on the problem.'],
   ['Awaiting verification', 'The work is checked before the case is closed.'],
   ['Resolved', 'You see the outcome and can ask for a review.'],
 ];

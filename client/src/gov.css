@@ -1,5 +1,5 @@
 /* Government-portal layer. Loaded after style.css; delete the import to undo. */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap');
 :root{--navy-band:#2b2d31;--bg:#f4f5f6;--line:#d5d8dc;--line-strong:#a9aeb5;--muted:#4a4f57;--radius:4px;--radius-sm:3px;--shadow:none;--shadow-lift:none}
 body{font-family:"Noto Sans",system-ui,sans-serif;font-size:16px;line-height:1.55}
 h1{font-size:1.75rem;font-weight:700;letter-spacing:0}h2{font-size:1.25rem;letter-spacing:0}h3{font-size:1rem;letter-spacing:0}
@@ -93,14 +93,60 @@ input,textarea,select{border:1px solid var(--line-strong)}
 .case-list-row>.work-priority{justify-self:start}
 @media(max-width:420px){.case-list-row{grid-template-columns:minmax(0,1fr) 18px}}
 
-/* Sign-in: fits one screen, narrower photo, wider form */
+/* Sign-in: original card, without page scroll */
 @media(min-width:761px){
 #content:has(.auth-wrap)~.portal-footer{display:none}
-.auth-wrap{grid-template-columns:minmax(0,1fr) minmax(440px,44%);min-height:calc(100dvh - 72px)}
-.auth-wrap .auth{width:auto;max-width:none;margin:16px 32px;padding:20px 32px;align-self:center}
-.auth>.icon{display:none}
-.auth-wrap .auth h1{font-size:1.5rem}
-.auth-wrap .auth form{margin-top:12px;gap:10px}
-.auth input,.auth select{min-height:40px;padding-block:6px}
+.auth-wrap{min-height:calc(100dvh - 84px)}
+.auth-wrap .auth{align-self:center}
 }
 @media(max-width:760px){.profile button::after{content:none}}
+
+/* ---- Round 3 ---- */
+body{font-family:"Public Sans",system-ui,sans-serif;font-size:15px}
+h1{font-size:1.5rem;font-weight:600}h2,.band h2{font-size:1.25rem;font-weight:600}h3{font-weight:600}
+
+/* Roomier navbar */
+.top-inner{min-height:80px}.public-nav{gap:10px!important}
+.subnav-top{padding-block:18px}
+.subnav .tabs{gap:10px;padding-top:6px}.tabs a{padding:14px 20px}
+
+/* Full-height banner */
+.home .hero{min-height:calc(100dvh - 84px);display:flex;align-items:center;background-position:center}
+.home .hero .wrap{width:100%}.home .hero h1{font-size:2.5rem}
+
+.step-list{grid-template-columns:repeat(5,1fr)}
+
+/* Animated category cards */
+.home .service-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;background:none;border:0;overflow:visible}
+.home .service-grid article{display:flex;flex-direction:column;align-items:stretch;position:relative;overflow:hidden;padding:28px 22px 22px;background:#fff;border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:14px;transition:transform .25s,box-shadow .25s;animation:rise .5s both}
+.home .service-grid article:nth-child(2){animation-delay:.08s}
+.home .service-grid article:nth-child(3){animation-delay:.16s}
+.home .service-grid article:nth-child(4){animation-delay:.24s}
+.home .service-grid article::after{content:"";position:absolute;top:0;bottom:0;left:-75%;width:45%;background:linear-gradient(100deg,transparent,rgba(227,171,47,.3),transparent);transform:skewX(-20deg);pointer-events:none}
+.home .service-grid article:hover{transform:translateY(-6px);box-shadow:0 14px 28px rgba(227,171,47,.28);border-color:var(--accent)}
+.home .service-grid article:hover::after{left:130%;transition:left .7s}
+.home .service-grid p{flex:1}
+.home .service-grid .btn{margin-top:12px;background:var(--navy-band);color:#fff}
+.home .service-grid .btn:hover{background:var(--accent);border-color:var(--accent);color:var(--ink)}
+@keyframes rise{from{opacity:0;translate:0 16px}}
+@media(prefers-reduced-motion:reduce){.home .service-grid article,.home .service-grid article::after{animation:none;transition:none!important}}
+
+/* Complaint page: wide report, progress below */
+.detail-grid:has(.timeline){grid-template-columns:1fr}
+.detail-grid:has(.timeline)>.panel:first-child:has(.evidence){display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:28px;align-content:start}
+.detail-grid:has(.timeline)>.panel:first-child:has(.evidence)>*{grid-column:1}
+.detail-grid:has(.timeline)>.panel:first-child>h2,.detail-grid:has(.timeline)>.panel:first-child>.detail-tasks{grid-column:1/-1!important}
+.detail-grid:has(.timeline) .evidence{grid-column:2!important;grid-row:2/span 4;width:100%}
+.tracker{border:0;border-radius:0;gap:0}
+.tracker li,.tracker li.done{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:12px 4px;border:0;border-top:3px solid var(--accent);color:var(--ink);font-weight:600}
+.tracker li::before{content:none}
+.tracker li span{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--accent)}
+.tracker li.pending{border-color:var(--line);color:#8a8f96;font-weight:400}
+.tracker li.pending span{background:#e7e8ea}
+summary{cursor:pointer;margin-bottom:12px}
+
+/* One theme accent on work cards; the badge shows priority */
+.work-task[data-priority],.work-tile[data-priority]{border-left:1px solid var(--line);border-top:3px solid var(--accent)}
+
+@media(max-width:900px){.home .service-grid{grid-template-columns:repeat(2,1fr)}.step-list{grid-template-columns:1fr}}
+@media(max-width:600px){.home .service-grid{grid-template-columns:1fr}.detail-grid:has(.timeline)>.panel:first-child:has(.evidence){display:block}}
