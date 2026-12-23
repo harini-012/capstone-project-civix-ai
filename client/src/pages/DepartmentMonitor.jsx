@@ -1,3 +1,4 @@
+import {Activity,Priority,WorkDialog} from '../CaseActivity';
 import React,{useEffect,useState} from 'react';
 import {Link,useParams} from 'react-router-dom';
 import {ArrowUpRight,Building2} from 'lucide-react';
@@ -54,28 +55,25 @@ export function DepartmentDetail(){
 
 function DepartmentTasks({name}){
   const {data,error,busy,refresh}=useOfficerData('/officer/departments/'+encodeURIComponent(name));
+  const [preview,setPreview]=useState(null);
   return <>
     <Link className="back" to="/officer/departments">← Departments</Link>
     <Heading title={name} subtitle="Assignments, department notes, and verification status."
       action={<button type="button" className="btn outline" disabled={busy} onClick={refresh}>Refresh updates</button>}/>
     <ErrorNote message={error}/>
     {busy&&<p role="status">Loading assignments…</p>}
-    {data&&<div className="department-task-list">{data.length?data.map(row=><article className="card panel department-task" key={row.caseReference+row.id}>
-      <div className="panel-head"><div><h2>{row.title}</h2><small>{row.caseTitle} · {row.caseReference}</small></div><div className="inline-actions"><span className="officer-priority">{row.priority} priority</span><Status value={row.status}/></div></div>
-      {row.departmentUpdates.length>0&&<p className="preserve"><strong>Latest department update</strong> · {row.departmentUpdates.at(-1).note} <small>{date(row.departmentUpdates.at(-1).at)}</small></p>}
-      {row.departmentUpdates.length?<details>
-        <summary>Department progress notes ({row.departmentUpdates.length})</summary>
-        <ol className="timeline">{[...row.departmentUpdates].reverse().map((item,index)=><li key={item.at+index}>
-          <strong>{item.status} · {item.department}</strong><small>{date(item.at)}</small><p className="preserve">{item.note}</p>
-        </li>)}</ol>
-      </details>:<p>The department hasn’t recorded an update for this task yet.</p>}
+    {data&&<div className="department-task-list">{data.length?data.map(row=><article className="card panel department-task work-task" data-priority={row.priority} key={row.caseReference+row.id}>
+      <div className="panel-head"><div><h2>{row.title}</h2><small>{row.caseTitle} · {row.caseReference}</small></div>
+        <div className="inline-actions"><Priority value={row.priority}/><Status value={row.status}/></div></div>
       {row.inactive&&<div className="inactivity-alert">
-        <strong>No department update for at least 48 hours</strong>
+        <strong>Department update overdue</strong>
         {row.since&&<p>Last recorded activity · {date(row.since)}</p>}
         <Escalation key={row.since} row={row} refresh={refresh}/>
       </div>}
       <div className="inline-actions">
-        <Link className="btn outline" to={'/officer/cases/'+encodeURIComponent(row.caseReference)}>Open case and set priority</Link>
+        <button type="button" className="btn outline" onClick={()=>setPreview(row.caseReference+row.id)}>View case activity</button>
+        {preview===row.caseReference+row.id&&<WorkDialog title={row.title} subtitle={row.caseTitle+' · '+row.caseReference}
+          onClose={()=>setPreview(null)}><Activity task={row}/></WorkDialog>}
         {row.status==='Awaiting verification'&&row.evidence?.note?.trim()&&!row.evidence.demo&&<Link className="btn primary"
           to={'/officer/verification/'+encodeURIComponent(row.caseReference)+'/'+encodeURIComponent(row.id)}>Review evidence</Link>}
       </div>
@@ -103,7 +101,7 @@ function Escalation({row,refresh}){
     finally{setBusy(false);}
   }
   const delivered=row.escalation??sent;
-  if(delivered)return <><p>Delivered to the department · {date(delivered.at)}</p>
+  if(delivered)return <><p>Grievance Officer · Escalation sent {date(delivered.at)}</p>
     <p className="preserve">{delivered.message}</p></>;
   return <>
     <ErrorNote message={error}/>

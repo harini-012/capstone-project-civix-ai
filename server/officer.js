@@ -1,3 +1,4 @@
+import {priorities, normalizePriority} from '../shared/priority.js';
 import {taskActivity,taskPriority,taskOrder} from './task-progress.js';
 import {randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
@@ -209,6 +210,14 @@ export async function installOfficer(app, db, cookie) {
       sanitation:'Inspect the location and arrange waste removal'}[kind]||'Inspect and address the reported issue';
     res.json({department,source,candidates,suggestedCase,taskTitle});
   });
+  app.get('/api/officer/workload',officer,async(_req,res)=>{
+    const items=await cases.find({status:'In Progress'},
+      {projection:{reference:1,title:1,priority:1,'tasks.status':1}}).sort({createdAt:-1}).toArray();
+    res.json(items.map(({reference,title,priority,tasks=[]})=>({
+      reference,title,priority,total:tasks.length,
+      verified:tasks.filter(task=>task.status==='Verified').length
+    })));
+  });
   app.get('/api/officer/cases',officer,async(_req,res)=>{
     res.json(await cases.find({},{projection:{timeline:0}}).sort({createdAt:-1}).limit(200).toArray());
   });
@@ -241,7 +250,8 @@ export async function installOfficer(app, db, cookie) {
       const activity=taskActivity(item,task);
       return {id:task.id,title:task.title,status:taskStatus(task),caseReference:item.reference,caseTitle:item.title,
         caseStatus:item.status,priority:taskPriority(item),departmentUpdates:task.departmentUpdates||[],
-        evidence:task.evidence,...activity,escalation:currentEscalation(task,activity.since)??null};
+        evidence:task.evidence,returnReason:task.returnReason,returnedAt:task.returnedAt,reviews:task.reviews,
+        escalations:task.escalations??[],...activity,escalation:currentEscalation(task,activity.since)??null};
     })).sort(taskOrder));
   });
   app.post('/api/officer/cases/:ref/tasks/:id/escalation/:action',officer,limit,async(req,res)=>{
@@ -275,7 +285,7 @@ export async function installOfficer(app, db, cookie) {
     if(req.body?.since!==since)return error(res,409,'Task activity changed. Refresh and review the new status.');
     const message=clean(req.body?.message);
     if(message.length<10||message.length>1200)return error(res,400,'Enter an escalation message of 10–1,200 characters.');
-    const escalation={department:task.department,since,message,at:new Date()};
+    const escalation={department:task.department,since,message,at:new Date(),authorName:req.officer.name};
     const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},{
       $push:{'tasks.$[task].escalations':{$each:[escalation],$slice:-30}},
       $inc:{revision:1}
@@ -355,8 +365,9 @@ export async function installOfficer(app, db, cookie) {
     res.status(201).json({ok:true});
   });
   app.post('/api/officer/cases/:ref/priority',officer,async(req,res)=>{
-    const priority=clean(req.body?.priority);
-    if(!['Normal','High'].includes(priority))return error(res,400,'Choose Normal or High priority.');
+    const selected=clean(req.body?.priority);
+    if(![...priorities,'Normal'].includes(selected))return error(res,400,'Choose High, Medium, or Low priority.');
+    const priority=normalizePriority(selected);
     const result=await cases.updateOne({reference:req.params.ref,status:'In Progress'},
       {$set:{priority,priorityAt:new Date(),priorityBy:req.officer._id},$inc:{revision:1}});
     if(!result.matchedCount)return error(res,409,'Priority can only change on an open case.');
@@ -399,7 +410,7 @@ export async function installOfficer(app, db, cookie) {
     if(!readyForVerification(task))return error(res,409,'This task needs a department completion submission.');
     const status=action==='verify'?'Verified':'Returned';
     const tasks=item.tasks.map(row=>row.id===task.id?{
-      ...row,status,
+      ...row,status,reviews:[...(row.reviews??[]).slice(-19),{action,note,at:new Date(),authorName:req.officer.name}],
       ...(action==='return'?{returnReason:note,returnedAt:new Date()}:{}),
       ...(action==='verify'?{verifiedAt:new Date(),verifiedBy:req.officer._id}:{})
     }:row);

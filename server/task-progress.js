@@ -1,3 +1,5 @@
+import {normalizePriority, priorities} from '../shared/priority.js';
+
 const inactivityMs = 48 * 60 * 60 * 1000;
 
 export function taskActivity(item, task, now = Date.now()) {
@@ -19,11 +21,11 @@ export function taskActivity(item, task, now = Date.now()) {
 }
 
 export function taskPriority(item) {
-  return item.priority === 'High' ? 'High' : 'Normal';
+  return normalizePriority(item.priority);
 }
 
 export function taskOrder(a, b) {
-  return Number(b.priority === 'High') - Number(a.priority === 'High')
+  return priorities.indexOf(normalizePriority(a.priority)) - priorities.indexOf(normalizePriority(b.priority))
     || (a.since ?? '').localeCompare(b.since ?? '')
     || a.caseReference.localeCompare(b.caseReference) || a.id.localeCompare(b.id);
 }

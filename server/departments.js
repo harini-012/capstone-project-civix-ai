@@ -18,9 +18,11 @@ const attemptLimit=rateLimit({windowMs:15*60_000,limit:20,
 const writeLimit=rateLimit({windowMs:60_000,limit:30,
   handler:(_req,res)=>fail(res,429,'Please wait before trying again.')});
 
-function publicTask(item,task){
+function publicTask(item,task,viewer){
   const {id,title,department,status,departmentUpdates=[],returnReason,evidence}=task;
-  return {id,title,department,status,departmentUpdates,returnReason,
+  return {id,title,department,status,departmentUpdates:departmentUpdates.map(({authorId,...update})=>({
+    ...update,yours:authorId===String(viewer._id)
+  })),returnReason,returnedAt:task.returnedAt,reviews:task.reviews,
     evidence,caseReference:item.reference,caseTitle:item.title,caseStatus:item.status,
     priority:taskPriority(item),since:taskActivity(item,task).since,
     escalations:(task.escalations??[]).filter(row=>row.department===department)};
@@ -77,7 +79,7 @@ export function registerDepartmentPortal(app,db,cookie){
     const {department}=req.departmentOfficer;
     const rows=await cases.find({'tasks.department':department},{projection:{reference:1,title:1,status:1,priority:1,createdAt:1,timeline:1,tasks:1}}).toArray();
     res.json(rows.flatMap(item=>item.tasks.filter(task=>task.department===department)
-      .map(task=>publicTask(item,task))).sort(taskOrder));
+      .map(task=>publicTask(item,task,req.departmentOfficer))).sort(taskOrder));
   });
 
   app.post('/api/department/cases/:reference/tasks/:id/progress',authorize,writeLimit,async(req,res)=>{
@@ -86,6 +88,27 @@ export function registerDepartmentPortal(app,db,cookie){
     const action=clean(req.body?.action);
     if(!['progress','submit'].includes(action)||note.length<8||note.length>600){
       return fail(res,400,'Choose an action and enter a note of 8–600 characters.');
+    }
+    const fields=Object.fromEntries(
+      ['location','workDate','nextStep','proofReference','proofUrl'].map(key=>[key,clean(req.body?.[key])])
+    );
+    const {location,workDate,nextStep,proofReference,proofUrl}=fields;
+    const validDay=workDate && /^\d{4}-\d{2}-\d{2}$/.test(workDate)
+      && Number.isFinite(Date.parse(workDate)) && new Date(workDate).toISOString().slice(0,10)===workDate;
+    if(!location||location.length>160||!validDay||nextStep.length>400||proofReference.length>160||proofUrl.length>1500){
+      return fail(res,400,'Enter a valid work date, a location, and details within the shown limits.');
+    }
+    if(action==='progress'&&!nextStep)return fail(res,400,'Describe the next step or blocker.');
+    if(proofUrl){
+      let url;
+      try{url=new URL(proofUrl);}catch{}
+      if(!url||url.protocol!=='https:'||url.username||url.password){
+        return fail(res,400,'Use an HTTPS proof link without embedded credentials.');
+      }
+      fields.proofUrl=url.href;
+    }
+    if(action==='submit'&&!proofReference&&!proofUrl){
+      return fail(res,400,'Add a proof reference or HTTPS link before submitting completion.');
     }
     const item=await cases.findOne({
       reference:req.params.reference,status:'In Progress',
@@ -100,10 +123,11 @@ export function registerDepartmentPortal(app,db,cookie){
     const at=new Date();
     const submitted=action==='submit';
     const status=submitted?'Awaiting verification':'In Progress';
-    const update={at,note,status,department};
+    const update={at,note,status,department,...fields,
+      authorId:String(req.departmentOfficer._id),authorName:req.departmentOfficer.name};
     const latest={...task,status,departmentUpdates:[...(task.departmentUpdates||[]).slice(-19),update]};
     delete latest.returnReason;
-    if(submitted)latest.evidence={note,at,demo:false};
+    if(submitted)latest.evidence={note,at,demo:false,...fields,authorName:update.authorName};
     else delete latest.evidence;
     const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},{
       $set:{tasks:item.tasks.map(row=>row.id===task.id?latest:row)},
@@ -111,6 +135,6 @@ export function registerDepartmentPortal(app,db,cookie){
       $inc:{revision:1}
     });
     if(!result.modifiedCount)return fail(res,409,'This case changed. Refresh before retrying.');
-    res.json(publicTask(item,latest));
+    res.json(publicTask(item,latest,req.departmentOfficer));
   });
 }

@@ -156,7 +156,7 @@ def triage(data: TriageInput, authorization: str = Header(default="")):
 
 
 class EscalationInput(BaseModel):
-    priority: Literal["Normal", "High"]
+    priority: Literal["Normal", "High", "Medium", "Low"]
 
 
 @app.post("/escalation-draft")

@@ -1,3 +1,5 @@
+import {priorities,normalizePriority} from '../../../shared/priority.js';
+import {Activity,Priority,WorkDetails,WorkDialog} from '../CaseActivity';
 import React, {useEffect,useState} from 'react';
 import {Link,Routes,Route,Navigate,useParams,useNavigate,useLocation,useSearchParams} from 'react-router-dom';
 import {Building2,ChevronRight,ClipboardList,FilePlus2,FolderOpen,LayoutDashboard,ShieldCheck} from 'lucide-react';
@@ -28,17 +30,33 @@ function Content({result,children}){
 
 function Overview(){
   const result=useOfficerData('/dashboard');
-  return <><Heading title="Grievance workspace" subtitle="Review reports, track active cases, and verify submitted work."/>
-    <Content result={result}>{data=><><div className="officer-stage-grid">
-      {[
-        [data.newReports,'Review incoming reports','Read the complaint and confirm its suggested next action.','complaints','Open reports'],
-        [data.open,'Assign and track tasks','Choose an active case to assign work or change a department.','tasks','Open task assignment'],
-        [data.waiting,'Verify submitted work','Review evidence before you close a case.','verification','Open verification']
-      ].map(([value,label,detail,path,action],index)=><article className="card panel officer-stage" key={path}>
-        <p className="officer-stage-count">{value}</p><h2>{index+1}. {label}</h2><p>{detail}</p>
-        <Link className="btn primary" to={'/officer/'+path}>{action}</Link>
-      </article>)}
+  const [snapshot,setSnapshot]=useState(false);
+  const cases=useOfficerData('/workload');
+  return <><Heading title="Grievance workspace" subtitle="Review incoming reports, oversee department work, and verify completed cases."/>
+    <Content result={result}>{data=><><div className="command-cards">
+      <article className="command-card command-hero"><FolderOpen size={24} aria-hidden="true"/>
+        <div><p>Active cases</p><strong>{data.open}</strong></div>
+        <h2>Department work at a glance</h2>
+        <p>See priority levels, progress and work awaiting verification.</p>
+        <button className="btn" onClick={()=>setSnapshot(true)}>View workload</button>
+      </article>
+      <div className="command-side">
+        <Link className="command-card" to="/officer/complaints"><ClipboardList size={21} aria-hidden="true"/>
+          <div><h2>Incoming reports</h2><p>Review new complaints</p></div><strong>{data.newReports}</strong></Link>
+        <Link className="command-card" to="/officer/verification"><ShieldCheck size={21} aria-hidden="true"/>
+          <div><h2>Evidence to verify</h2><p>Inspect completed work</p></div><strong>{data.waiting}</strong></Link>
+      </div>
     </div>
+    {snapshot&&<WorkDialog title="Department workload" subtitle="Open cases by priority" onClose={()=>setSnapshot(false)}>
+      <Content result={cases}>{rows=>priorities.map(priority=>{
+        const open=rows.filter(row=>normalizePriority(row.priority)===priority);
+        return <section className="workload-group" key={priority}><Priority value={priority}/>
+          <span>{open.length} cases</span>
+          {open.map(row=><Link key={row.reference} to={'/officer'+endpoint('cases',row.reference)}>
+            <span>{row.title}</span><small>{row.verified} / {row.total} verified</small>
+          </Link>)}</section>;
+      })}</Content>
+    </WorkDialog>}
     <section className="card panel officer-clarification-queue">
       <h2>Clarification follow-up</h2>
       <p>Check which reports need a citizen reply or are ready to route after a reply.</p>
@@ -71,7 +89,7 @@ function Listing({type}){
           </>}{(complaints?['Submitted','In Progress','Resolved']:['In Progress','Resolved']).map(value=><option key={value}>{value}</option>)}
         </select></label>
         {!complaints&&<label>Priority<select value={priority} onChange={event=>setPriority(event.target.value)}>
-          <option value="">All priorities</option><option>High</option><option>Normal</option>
+          <option value="">All priorities</option>{priorities.map(value=><option key={value}>{value}</option>)}
         </select></label>}
       </div>
       <Content result={result}>{rows=>{
@@ -83,18 +101,17 @@ function Listing({type}){
             || (status==='clarification-replied'&&clarification==='Replied')
             || (row.status===status&&(status!=='Submitted'||!clarification));
           return matchesStatus
-          && (!priority||(row.priority||'Normal')===priority)
+          && (!priority||normalizePriority(row.priority)===priority)
           && [row.reference,row.title,row.location,date(row.createdAt)].join(' ').toLowerCase().includes(query.trim().toLowerCase());
         });
         if(!complaints)return filtered.length
           ? <div className="title-card-list">{filtered.map(row=><Link className="card title-card" key={row.reference}
-            to={'/officer'+endpoint('cases',row.reference)}><span>{row.title}</span><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
+            to={'/officer'+endpoint('cases',row.reference)}><span>{row.title}</span><Priority value={row.priority}/><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
           : <p>No matching cases.</p>;
         return filtered.length ? <div className="report-list">{filtered.map(row=><Link className="report-row" key={row.reference}
           to={'/officer'+endpoint(type,row.reference)}>
           <div><strong>{row.title}</strong><small>{row.reference} · {row.location||date(row.createdAt)}</small></div>
           <div className="officer-row-status">
-            {!complaints&&row.priority==='High'&&<span className="officer-priority">High priority</span>}
             <Status value={row.needsReview?'Review requested':
               !row.caseReference&&row.clarifications?.at(-1)?.status==='Waiting'?'Waiting for citizen':
               !row.caseReference&&row.clarifications?.at(-1)?.status==='Replied'?'Citizen replied':row.status}/>
@@ -280,13 +297,13 @@ function ComplaintReview({account}){
 
 function Workspace(){
   const {ref}=useParams();
-  const {state}=useLocation();
   const path=endpoint('cases',ref);
   const [revision,setRevision]=useState(0);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [showPriority,setShowPriority]=useState(false);
+  const [taskPreview,setTaskPreview]=useState(null);
   const result=useOfficerData(path,revision);
   async function act(suffix,data,message){
     setBusy(true);setError('');setNotice('');
@@ -308,27 +325,31 @@ function Workspace(){
       {notice&&<p className="success" role="status">{notice}</p>}
       <section className="card panel case-summary">
         <div><h2>Case progress</h2><p>{verified} of {item.tasks.length} tasks verified</p></div>
-        <div className="inline-actions"><span className="officer-priority">{item.priority||'Normal'} priority</span>
+        <div className="inline-actions"><Priority value={item.priority}/>
           {item.status==='In Progress'&&<button type="button" className="btn outline" aria-expanded={showPriority}
             onClick={()=>setShowPriority(value=>!value)}>{showPriority?'Cancel':'Change priority'}</button>}
         </div>
         {showPriority&&<form className="case-priority-form" onSubmit={event=>{
           event.preventDefault();act('/priority',Object.fromEntries(new FormData(event.currentTarget)),'Case priority saved.');
         }}>
-          <label>Priority<select name="priority" defaultValue={item.priority||'Normal'}>
-            <option>Normal</option><option>High</option>
+          <label>Priority<select name="priority" defaultValue={normalizePriority(item.priority)}>
+            {priorities.map(value=><option key={value}>{value}</option>)}
           </select></label>
           <button className="btn primary" disabled={busy}>Save priority</button>
         </form>}
       </section>
       <section className="card panel">
-        <div className="panel-head"><h2>Assigned work</h2>
-          {item.status==='In Progress'&&<Link className="btn primary" state={{department:state?.department}}
-            to={'/officer/tasks/'+encodeURIComponent(ref)}>Open Task Assignment</Link>}
-        </div>
-        {item.tasks.length?<ul className="case-task-summary">{item.tasks.map(row=><li key={row.id}>
-          <span>{row.title}<small>{row.department}</small></span><Status value={row.status}/>
-        </li>)}</ul>:<p>This case needs its first task.</p>}
+        <div className="panel-head"><h2>Department work</h2></div>
+        {item.tasks.length?<div className="work-tile-grid">{item.tasks.map(row=>
+          <button type="button" className="work-tile" data-priority={normalizePriority(item.priority)} key={row.id} onClick={()=>setTaskPreview(row.id)}>
+            <Status value={row.status}/><strong>{row.title}</strong><small>{row.department}</small>
+            <span>View activity <ChevronRight size={16}/></span>
+          </button>)}</div>:<p>No department work has been assigned yet.</p>}
+        {item.tasks.filter(row=>row.id===taskPreview).map(row=><WorkDialog key={row.id} title={row.title}
+          subtitle={row.department+' · '+item.reference} onClose={()=>setTaskPreview(null)}>
+          <div className="inline-actions"><Priority value={item.priority}/><Status value={row.status}/></div>
+          <Activity task={row}/>
+        </WorkDialog>)}
       </section>
       <section className="card panel">
         <details><summary>Linked complaints ({item.reports.length})</summary><ul>
@@ -354,7 +375,7 @@ function TaskAssignment(){
     <Content result={result}>{rows=>{
       const open=rows.filter(row=>row.status==='In Progress');
       return open.length?<div className="title-card-list">{open.map(row=><Link className="card title-card" key={row.reference}
-        to={'/officer/tasks/'+encodeURIComponent(row.reference)}><span>{row.title}</span><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
+        to={'/officer/tasks/'+encodeURIComponent(row.reference)}><span>{row.title}</span><Priority value={row.priority}/><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
         :<p>No open cases. Review a new report from Incoming complaints to create one.</p>;
     }}</Content>
   </>;
@@ -486,7 +507,7 @@ function VerifyTask(){
         <h2>Completion evidence</h2>
         <p><strong>Department</strong> · {task.department}</p>
         {task.evidence?.demo&&<p className="auth-note">Sample evidence for demonstration</p>}
-        <p className="preserve">{task.evidence?.note||'No completion note was submitted.'}</p>
+        <WorkDetails entry={task.evidence}/>
         <div className="inline-actions">
           <button type="button" className="btn primary" disabled={busy||!task.evidence?.note}
             onClick={()=>submit('verify')}>Verify evidence</button>
