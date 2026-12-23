@@ -1,5 +1,5 @@
 /* Government-portal layer. Loaded after style.css; delete the import to undo. */
-@import url('https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap');
 :root{--navy-band:#2b2d31;--bg:#f4f5f6;--line:#d5d8dc;--line-strong:#a9aeb5;--muted:#4a4f57;--radius:4px;--radius-sm:3px;--shadow:none;--shadow-lift:none}
 body{font-family:"Noto Sans",system-ui,sans-serif;font-size:16px;line-height:1.55}
 h1{font-size:1.75rem;font-weight:700;letter-spacing:0}h2{font-size:1.25rem;letter-spacing:0}h3{font-size:1rem;letter-spacing:0}
@@ -102,7 +102,7 @@ input,textarea,select{border:1px solid var(--line-strong)}
 @media(max-width:760px){.profile button::after{content:none}}
 
 /* ---- Round 3 ---- */
-body{font-family:"Public Sans",system-ui,sans-serif;font-size:15px}
+body{font-family:"Source Sans 3","Segoe UI",system-ui,sans-serif;font-size:16px}
 h1{font-size:1.5rem;font-weight:600}h2,.band h2{font-size:1.25rem;font-weight:600}h3{font-weight:600}
 
 /* Roomier navbar */
@@ -150,3 +150,53 @@ summary{cursor:pointer;margin-bottom:12px}
 
 @media(max-width:900px){.home .service-grid{grid-template-columns:repeat(2,1fr)}.step-list{grid-template-columns:1fr}}
 @media(max-width:600px){.home .service-grid{grid-template-columns:1fr}.detail-grid:has(.timeline)>.panel:first-child:has(.evidence){display:block}}
+
+/* ---- Round 4 ---- */
+:root{--yellow:#e3ab2f;--yellow-soft:#fdf6e3;--yellow-line:#f0d695}
+/* one content width for header, hero and pages */
+.top-inner,.hero .wrap,.band .wrap,.cta-band .wrap,.portal-footer .footer-inner,.workspace,.officer-portal>.workspace{max-width:1120px;margin-inline:auto;padding-inline:24px}
+
+/* Home: fits the screen, no long scroll */
+.home .hero{min-height:calc(100dvh - 80px);max-height:none}
+.band{padding:28px 0}.band h2{margin-bottom:14px}
+.step-list li{padding-top:4px}
+.home .service-grid{gap:16px}
+.home .service-grid article{padding:22px 20px 18px;border-radius:16px;border-top:3px solid var(--yellow)}
+.home .service-grid article:hover{box-shadow:0 10px 24px rgba(227,171,47,.22)}
+.cta-band{padding:24px 0}
+
+/* Sign-in: fits one screen */
+.auth-wrap{min-height:calc(100dvh - 80px)}
+.auth-wrap .auth{margin:12px 32px;padding:18px 28px}
+
+/* Navbar tabs: small yellow underline, no white box */
+.tabs a{padding:12px 18px;border-radius:0}
+.tabs a.active{background:transparent;color:#fff;box-shadow:inset 0 -4px 0 var(--yellow);border-radius:0}
+.tabs a:hover{background:#3d4046;color:#fff}
+
+/* Hover = theme yellow everywhere */
+.public-nav>a:hover,.public-nav>.btn:hover{background:var(--yellow-soft);color:var(--ink)}
+.btn.outline:hover:not(:disabled),.pill.ghost:hover,.service-grid .btn:hover,.profile button:hover{background:var(--yellow);border-color:var(--yellow);color:var(--ink)}
+.report-row:hover,.title-card:hover,.department-card:hover,.officer-stage:hover,.work-tile:hover,.work-task:hover,.report-row:hover .row-arrow{border-color:var(--yellow)!important;background:var(--yellow-soft)!important;color:var(--ink)}
+input:hover,textarea:hover,select:hover{border-color:var(--yellow)}
+
+/* One badge style for status and priority: theme yellow */
+.status,.work-priority,.priority-high,.priority-medium,.priority-low,.officer-priority{background:var(--yellow-soft)!important;color:var(--ink)!important;border:1px solid var(--yellow-line)!important}
+.status i{background:var(--yellow)!important}
+.status.resolved{background:var(--sage-soft)!important;color:var(--sage)!important;border-color:#c8dccf!important}
+
+/* Small rounded cards with a shine that sweeps on hover */
+.report-row,.title-card,.department-card,.card.metric,.officer-stage,.work-tile,.work-task{position:relative;overflow:hidden;border-radius:14px!important;padding-block:14px}
+.report-row::after,.title-card::after,.department-card::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(227,171,47,.28) 50%,transparent 65%);transform:translateX(-100%);pointer-events:none}
+.report-row:hover::after,.title-card:hover::after,.department-card:hover::after{transform:translateX(100%);transition:transform .7s ease}
+.title-card,.report-row{transition:transform .2s,box-shadow .2s}
+.title-card:hover,.report-row:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(227,171,47,.18)}
+@media(prefers-reduced-motion:reduce){.report-row::after,.title-card::after,.department-card::after{display:none}}
+
+/* Department directory: no icons, neat grid */
+.department-board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.department-card .icon,.department-card svg:first-child{display:none!important}
+.department-card{padding:18px 20px!important;display:grid;gap:10px}
+.department-card strong{font-size:1.05rem;color:var(--ink)}
+@media(max-width:900px){.department-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.department-board{grid-template-columns:1fr}}
