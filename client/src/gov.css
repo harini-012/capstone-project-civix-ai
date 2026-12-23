@@ -5,8 +5,6 @@ body{font-family:"Noto Sans",system-ui,sans-serif;font-size:16px;line-height:1.5
 h1{font-size:1.75rem;font-weight:700;letter-spacing:0}h2{font-size:1.25rem;letter-spacing:0}h3{font-size:1rem;letter-spacing:0}
 
 /* Header */
-.gov-strip{background:#fff;border-bottom:1px solid var(--line);font-size:.8rem}
-.gov-strip div{max-width:1120px;margin:auto;padding:4px 24px}
 .topbar,.subnav{background:var(--navy-band);border-bottom:4px solid var(--accent)}
 .top-inner,.subnav-top,.subnav .tabs,.workspace,.wrap,.footer-inner{max-width:1120px;margin-inline:auto;padding-inline:24px}
 .brand,.public-nav>a,.profile strong,.profile small,.workspace-label,.tabs a,.profile button,.menu-toggle{color:#fff}
@@ -62,3 +60,47 @@ input,textarea,select{border:1px solid var(--line-strong)}
 .tracker{flex-direction:column}
 .public-nav.open{background:var(--navy-band)}
 }
+
+/* ---- Round 2 ---- */
+:root{--radius:12px;--radius-sm:8px}
+.btn,.pill,input,textarea,select{border-radius:8px}
+.card,.service-grid,.tracker{border-radius:12px;overflow:clip}
+
+/* One width for header and every page */
+.workspace,.officer-portal>.workspace{width:100%;max-width:1120px;margin-inline:auto;padding-inline:24px}
+.officer-portal{width:100%;max-width:none;padding:0}
+
+/* Name and sign out */
+.subnav-top{display:flex;justify-content:space-between;align-items:center}
+.profile{gap:12px}
+.profile>span{background:var(--accent);color:var(--ink)}
+.profile>div strong,.profile>div small{color:#fff;line-height:1.3}
+.profile button{display:flex;align-items:center;gap:8px;width:auto;height:36px;padding:0 14px;margin-left:8px;background:transparent;border:1px solid #8b8e94;border-radius:8px;color:#fff;white-space:nowrap}
+.profile button::after{content:"Sign out";font-size:.85rem;font-weight:600}
+.profile button:hover{background:#fff;color:var(--ink)}
+
+/* Recent complaints: separate stacked cards */
+.report-list{display:flex;flex-direction:column;gap:12px}
+.report-row,.report-row:last-child{border:1px solid var(--line);border-radius:12px;padding:16px 20px;background:#fff}
+.report-row>.status,.report-row>.officer-row-status{justify-self:end}
+
+/* Hover: darker border only, no fill or glow */
+.report-row:hover,.title-card:hover,.officer-stage:hover,.service-grid article:hover{background:#fff;border-color:var(--navy-band);box-shadow:none;transform:none}
+.service-grid article:hover{border-color:var(--line)}
+
+/* Priority badges line up in one column */
+.case-list-row{grid-template-columns:minmax(0,1fr) 160px 18px}
+.case-list-row>.work-priority{justify-self:start}
+@media(max-width:420px){.case-list-row{grid-template-columns:minmax(0,1fr) 18px}}
+
+/* Sign-in: fits one screen, narrower photo, wider form */
+@media(min-width:761px){
+#content:has(.auth-wrap)~.portal-footer{display:none}
+.auth-wrap{grid-template-columns:minmax(0,1fr) minmax(440px,44%);min-height:calc(100dvh - 72px)}
+.auth-wrap .auth{width:auto;max-width:none;margin:16px 32px;padding:20px 32px;align-self:center}
+.auth>.icon{display:none}
+.auth-wrap .auth h1{font-size:1.5rem}
+.auth-wrap .auth form{margin-top:12px;gap:10px}
+.auth input,.auth select{min-height:40px;padding-block:6px}
+}
+@media(max-width:760px){.profile button::after{content:none}}

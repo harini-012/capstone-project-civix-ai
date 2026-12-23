@@ -116,7 +116,6 @@ function App() {
   return (
     <>
       {!loading && !isOfficerPage && !isDepartmentPage && (!user || location.pathname === '/login') && <header className="topbar">
-        <div className="gov-strip"><div>Citizen grievance redressal portal</div></div>
         <div className="top-inner">
           <Brand />
 
