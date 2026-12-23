@@ -12,13 +12,23 @@ const departments = [
   'Transport & Infrastructure', 'Agriculture', 'Disaster & Emergency Management',
   'Employment & Skill Development', 'Land & Property Administration', 'Environmental Monitoring',
 ];
+function normalizeIssue(text){
+  return (text||'').toLowerCase()
+    .replace(/\bwatt?er[\s-]*log(?:g?ing|ged)?\b/g,'waterlogging')
+    .replace(/\bstreet[\s-]*lights?\b/g,'streetlight');
+}
+function issueType(text){
+  const issue=normalizeIssue(text);
+  if(/waterlogging|stagnant water|standing water|blocked drains?|drainage|stormwater/.test(issue))return 'drainage';
+  if(/streetlight|street lighting|street lamps?/.test(issue))return 'lighting';
+  if(/potholes?|footpaths?|road signs?/.test(issue))return 'road';
+  if(/uncollected (?:garbage|waste)|illegal dumping|solid waste/.test(issue))return 'sanitation';
+  return null;
+}
 function ruleDepartment(text){
-  if(/street[ -]*lights?|street lighting|street lamps?|potholes?|footpaths?|road signs?|waterlogging|stormwater drains?/i.test(text)){
-    return 'Transport & Infrastructure';
-  }
-  if(/uncollected (?:garbage|waste)|illegal dumping|solid waste/i.test(text)){
-    return 'Environmental Monitoring';
-  }
+  const type=issueType(text);
+  if(type==='sanitation')return 'Environmental Monitoring';
+  if(type)return 'Transport & Infrastructure';
   return null;
 }
 const clean = value => typeof value === 'string' ? value.trim() : '';
@@ -112,11 +122,12 @@ export async function installOfficer(app, db, cookie) {
       reference:{$ne:report.reference},
       createdAt:{$gte:new Date(+new Date(report.createdAt)-7*86400_000),$lte:new Date(+new Date(report.createdAt)+7*86400_000)}
     },{projection:{reference:1,title:1,location:1,description:1}}).sort({createdAt:-1}).limit(60).toArray();
-    const text=item=>[item.title,item.description].filter(Boolean).join(' ').slice(0,1650);
+    const text=item=>normalizeIssue([item.title,item.description].filter(Boolean).join(' ')).slice(0,1650);
     const batch=recent.slice(0,30);
     const words=value=>new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
     const locationKey=value=>clean(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
     const baseWords=words(text(report));
+    const kind=issueType(report.title)||issueType(report.description);
     let department=ruleDepartment(report.title||'');
     let source=department?'rule':null;
     let scores=null;
@@ -149,20 +160,36 @@ export async function installOfficer(app, db, cookie) {
       const terms=words(text(item));
       const overlap=[...terms].filter(word=>baseWords.has(word)).length;
       const similarity=scores?.[index]??(overlap/Math.max(1,baseWords.size+terms.size-overlap));
-      const sameLocation=locationKey(report.location) && locationKey(report.location)===locationKey(item.location);
-      return {reference:item.reference,title:item.title,location:item.location,
-        caseReference:caseByReport.get(item.reference),reason:sameLocation?'Same location and similar text':'Similar text within the recent date window',
-        score:similarity+(sameLocation?.16:0),valid:similarity>=(sameLocation?.20:.40)};
-    }).filter(item=>item.valid).sort((a,b)=>b.score-a.score).slice(0,5);
-    res.json({department,source,candidates});
+      const location=locationKey(report.location);
+      const sameLocation=Boolean(location&&location===locationKey(item.location));
+      const sameType=Boolean(kind&&kind===(issueType(item.title)||issueType(item.description)));
+      const locationIsSpecific=/\b(?:street|road|lane|avenue|gate|entrance|junction|bridge|stop)\b|\d/.test(location);
+      const caseReference=caseByReport.get(item.reference);
+      const possibleSameIncident=Boolean(caseReference&&sameLocation&&locationIsSpecific&&(sameType||similarity>=.40));
+      const reason=possibleSameIncident?'Same specific location and related issue':
+        sameType?'Same issue type. Check the location before linking':
+        sameLocation?'Same location and similar text':'Similar wording. Check the location before linking';
+      return {reference:item.reference,title:item.title,location:item.location,caseReference,reason,
+        possibleSameIncident,score:similarity+(sameLocation?.20:0)+(sameType?.25:0),
+        valid:sameType||similarity>=(sameLocation?.20:.40)};
+    }).filter(item=>item.valid).sort((a,b)=>Number(b.possibleSameIncident)-Number(a.possibleSameIncident)||b.score-a.score).slice(0,5);
+    const suggestedCase=candidates.find(item=>item.possibleSameIncident)?.caseReference??null;
+    const taskTitle={drainage:'Inspect the affected location and clear any blocked drainage',
+      lighting:'Inspect and restore the affected streetlight',road:'Inspect and address the reported road issue',
+      sanitation:'Inspect the location and arrange waste removal'}[kind]||'Inspect and address the reported issue';
+    res.json({department,source,candidates,suggestedCase,taskTitle});
   });
   app.get('/api/officer/cases',officer,async(_req,res)=>{
     res.json(await cases.find({},{projection:{timeline:0}}).sort({createdAt:-1}).limit(200).toArray());
   });
   app.get('/api/officer/verification',officer,async(_req,res)=>{
-    const rows=await cases.find({'tasks.status':'Awaiting verification'},{projection:{reference:1,title:1,tasks:1}}).limit(200).toArray();
-    res.json(rows.flatMap(item=>item.tasks.filter(task=>task.status==='Awaiting verification')
-      .map(task=>({...task,caseReference:item.reference,caseTitle:item.title}))));
+    const active=['Awaiting verification','Assigned','Returned','In Progress'];
+    const rows=await cases.find({status:'In Progress','tasks.status':{$in:active}},
+      {projection:{reference:1,title:1,tasks:1}}).limit(200).toArray();
+    res.json(rows.flatMap(item=>item.tasks.filter(task=>active.includes(task.status))
+      .map(task=>({id:task.id,title:task.title,department:task.department,status:task.status,
+        evidence:task.evidence?{demo:Boolean(task.evidence.demo)}:null,
+        caseReference:item.reference,caseTitle:item.title}))));
   });
   app.get('/api/officer/cases/:ref',officer,async(req,res)=>{
     const item=await cases.findOne({reference:req.params.ref});

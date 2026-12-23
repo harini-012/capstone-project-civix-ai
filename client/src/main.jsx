@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -37,6 +37,15 @@ function App() {
   const location = useLocation();
   const isOfficerPage = location.pathname === '/officer' || location.pathname.startsWith('/officer/');
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    if (location.hash) {
+      const target = document.getElementById(location.hash.slice(1));
+      if (target) target.scrollIntoView();
+      return;
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [location.pathname, location.hash]);
 
   useEffect(() => {
     setMenuOpen(false);

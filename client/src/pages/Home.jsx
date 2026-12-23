@@ -44,7 +44,7 @@ export default function Home({ user }) {
                 <Icon size={32} aria-hidden="true" />
                 <h3>{title}</h3>
                 <p>{text}</p>
-                <Link className="btn outline service-action"
+                <Link className="btn primary service-action"
                   to={(user ? '/citizen/report?' : '/login?next=report&')+'category='+encodeURIComponent(title)}>
                   Report a {title === 'Roads' ? 'road issue' : title === 'Water and drainage' ? 'water or drainage issue' : title === 'Sanitation' ? 'sanitation issue' : 'street lighting issue'}
                 </Link>

@@ -25,10 +25,16 @@ function Content({result,children}){
 
 function Overview(){
   const result=useOfficerData('/dashboard');
-  return <><Heading title="Grievance dashboard" subtitle="Start with incoming complaints. Use Cases to track assigned work and Verification queue to review evidence."/>
-    <Content result={result}>{data=><div className="metrics">
-      {[[data.newReports,'New reports to review','complaints'],[data.open,'Open cases','cases'],[data.waiting,'Tasks to verify','verification']]
-        .map(([value,label,path])=><Link key={path} className="card metric" to={'/officer/'+path}><span><strong>{value}</strong>{label}</span></Link>)}
+  return <><Heading title="Grievance workspace" subtitle="Review reports, track active cases, and verify submitted work."/>
+    <Content result={result}>{data=><div className="officer-stage-grid">
+      {[
+        [data.newReports,'Review incoming reports','Read the complaint and confirm its suggested next action.','complaints','Open reports'],
+        [data.open,'Track assigned work','Check case tasks and see which departments still need to submit evidence.','cases','Open cases'],
+        [data.waiting,'Verify submitted work','Review evidence before you close a case.','verification','Open verification']
+      ].map(([value,label,detail,path,action],index)=><article className="card panel officer-stage" key={path}>
+        <p className="officer-stage-count">{value}</p><h2>{index+1}. {label}</h2><p>{detail}</p>
+        <Link className={index===0?'btn primary':'btn outline'} to={'/officer/'+path}>{action}</Link>
+      </article>)}
     </div>}</Content>
   </>;
 }
@@ -66,123 +72,140 @@ function ComplaintReview({account}){
   const result=useOfficerData(endpoint('complaints',ref));
   const available=useOfficerData('/cases');
   const [suggestion,setSuggestion]=useState(null);
+  const [suggestionLoading,setSuggestionLoading]=useState(true);
+  const [suggestionUnavailable,setSuggestionUnavailable]=useState(false);
   const [choice,setChoice]=useState(null);
-  const [mode,setMode]=useState('create');
-  const [targetCase,setTargetCase]=useState('');
+  const [mode,setMode]=useState(null);
+  const [editing,setEditing]=useState(false);
+  const [targetCase,setTargetCase]=useState(null);
+  const [taskTitle,setTaskTitle]=useState(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
   const navigate=useNavigate();
 
+  useEffect(()=>{
+    const report=result.data;
+    if(!report||report.caseReference||report.status==='Resolved')return;
+    let active=true;
+    request(endpoint('complaints',ref)+'/suggest',{})
+      .then(data=>{if(active)setSuggestion(data);})
+      .catch(()=>{if(active)setSuggestionUnavailable(true);})
+      .finally(()=>{if(active)setSuggestionLoading(false);});
+    return ()=>{active=false;};
+  },[ref,result.data]);
+
   async function act(action,fields={}){
     setError('');setBusy(action);
     try {
-      if(action==='suggest'){
-        setSuggestion(await request(endpoint('complaints',ref)+'/suggest',{}));
-        return;
-      }
       if(action==='follow'){
         await request(endpoint('cases',fields.case)+'/follow-up',{complaint:ref,title:fields.title,department:fields.department});
         navigate('/officer'+endpoint('cases',fields.case));
-        return;
-      }
-      if(action==='create'){
+      }else if(action==='create'){
         const item=await request('/cases',{complaint:ref,task:{title:fields.title,department:fields.department}});
         navigate('/officer'+endpoint('cases',item.reference));
-        return;
+      }else{
+        await request(endpoint('cases',fields.case)+'/link',{complaint:ref});
+        navigate('/officer'+endpoint('cases',fields.case));
       }
-      await request(endpoint('cases',fields.case)+'/link',{complaint:ref});
-      navigate('/officer'+endpoint('cases',fields.case));
     }catch(err){setError(err.message);}
     finally{setBusy('');}
   }
 
   return <Content result={result}>{report=>{
     const recommended=suggestion?.department||report.suggestedDepartment||'';
-    const source=suggestion?.department?suggestion.source:report.suggestedDepartment?'rule':null;
     const department=choice??recommended;
+    const source=suggestion?.department?suggestion.source:recommended?'rule':null;
+    const entry=suggestion?.candidates?.find(row=>row.caseReference===suggestion.suggestedCase&&row.possibleSameIncident);
+    const suggestedCase=entry?.caseReference||'';
+    const selectedMode=mode??(suggestedCase?'link':'create');
+    const selectedCase=targetCase??suggestedCase;
+    const title=taskTitle??suggestion?.taskTitle??'Inspect and address the reported issue';
     const existing=report.caseReference;
-    const resolved=report.status==='Resolved';
+    const unlocked=editing||(!suggestionLoading&&!recommended&&!suggestedCase);
+    const departmentOptions=account.departments.map(name=><option key={name}>{name}</option>);
     return <>
       <Link className="back" to="/officer/complaints">← Incoming complaints</Link>
-      <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)}
-        action={<Status value={report.status}/>}/>
+      <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
       <div className="officer-guided-grid">
         <section className="card panel">
-          <h2>1. Review the complaint</h2>
+          <h2>Complaint details</h2>
           <p className="preserve">{report.description.replace(/\*\*([^*]+)\*\*/g,'$1')}</p>
           <p><strong>Location</strong> · {report.location}</p>
-          {report.hasPhoto&&<img className="evidence" src={'/api/officer'+endpoint('complaints',ref)+'/photo'}
-            alt="Photo supplied with complaint"/>}
+          {report.hasPhoto&&<details className="officer-photo">
+            <summary>View submitted photo</summary>
+            <img className="evidence" src={'/api/officer'+endpoint('complaints',ref)+'/photo'} alt="Photo supplied with complaint"/>
+          </details>}
         </section>
 
         <section className="card panel">
-          <h2>2. Review and route</h2>
+          <h2>Next action</h2>
           <ErrorNote message={error}/>
           {existing ? <>
-            <p>This report is linked to <strong>{existing}</strong>. Open the case to manage its tasks or review evidence.</p>
+            <p>This report is linked to <strong>{existing}</strong>.</p>
             {report.needsReview&&<form onSubmit={event=>{
               event.preventDefault();act('follow',{...Object.fromEntries(new FormData(event.currentTarget)),case:existing});
             }}>
-              <h3>Citizen requested a review</h3>
-              <p className="preserve">{report.review.reason}</p>
+              <h3>Citizen requested a review</h3><p className="preserve">{report.review.reason}</p>
               <label>Department<select name="department" required defaultValue={recommended}>
-                <option value="">Select a department</option>
-                {account.departments.map(name=><option key={name}>{name}</option>)}
+                <option value="">Select a department</option>{departmentOptions}
               </select></label>
               <label>Follow-up task<input name="title" minLength={3} maxLength={140} required/></label>
               <button className="btn primary" disabled={Boolean(busy)}>Assign follow-up</button>
             </form>}
-            <Link className="btn primary" to={'/officer'+endpoint('cases',existing)}
-              state={{department:recommended}}>Open case workspace</Link>
-          </> : resolved ? <p>This complaint is already resolved.</p> : <>
-            <section className="officer-check">
-              <h3>Check for related reports</h3>
-              <p>Use suggestions to review the department or look for another report about the same incident.</p>
-              <button className="btn outline" type="button" disabled={Boolean(busy)}
-                onClick={()=>act('suggest')}>{busy==='suggest'?'Checking…':'Check suggestions'}</button>
-              {suggestion&&<div aria-live="polite">
-                <p><strong>Department</strong> · {recommended||'Choose a department manually.'}</p>
-                {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
-                  <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.reference} · {row.title}</Link>
-                  <small>{row.reason}</small>
-                  {row.caseReference&&available.data?.some(item=>item.reference===row.caseReference&&item.status==='In Progress')&&
-                    <button type="button" className="btn outline" disabled={Boolean(busy)} onClick={()=>{setMode('link');setTargetCase(row.caseReference);}}>Choose {row.caseReference}</button>}
-                </li>)}</ul>:<p>No matching reports in the recent sample.</p>}
-              </div>}
-            </section>
-            <fieldset className="officer-choice">
-              <legend>How should this complaint be handled?</legend>
-              <label><input type="radio" name="case-mode" checked={mode==='create'}
-                onChange={()=>{setMode('create');setError('');}}/> Create a case and assign its first task</label>
-              <label><input type="radio" name="case-mode" checked={mode==='link'}
-                onChange={()=>{setMode('link');setError('');}}/> Link to an existing case for the same incident</label>
-            </fieldset>
-            {mode==='create'?
-              <form onSubmit={event=>{
-                event.preventDefault();act('create',Object.fromEntries(new FormData(event.currentTarget)));
+            <Link className="btn primary" to={'/officer'+endpoint('cases',existing)} state={{department:recommended}}>Open case</Link>
+          </> : report.status==='Resolved' ? <p>This complaint is already resolved.</p> : <>
+            {suggestionLoading&&!editing&&<p role="status">Checking the department and related reports…</p>}
+            {suggestionUnavailable&&<p className="auth-note">The suggestion service is unavailable. You can review the proposal or choose the next action.</p>}
+            {(!suggestionLoading||editing)&&<>
+              {!unlocked&&<>
+                <div className="officer-proposal">
+                  <h3>{suggestedCase?'Proposed link to '+suggestedCase:'Proposed new case'}</h3>
+                  {suggestedCase ? <p>{entry.title} · {entry.location}. Confirm it is the same incident before linking.</p> :
+                    <><p><strong>{department}</strong></p><p>{title}</p></>}
+                  {source&&<small>{source==='ml'?'ML suggestion':'Issue-type rule'} · Officer confirmation required</small>}
+                </div>
+                <div className="inline-actions officer-confirm">
+                  <button type="button" className="btn primary" disabled={Boolean(busy)} onClick={()=>
+                    suggestedCase?act('link',{case:suggestedCase}):act('create',{department,title})}>
+                    {busy?'Saving…':suggestedCase?'Confirm and link':'Confirm and assign'}
+                  </button>
+                  <button type="button" className="btn outline" disabled={Boolean(busy)} onClick={()=>setEditing(true)}>Change decision</button>
+                </div>
+              </>}
+              {unlocked&&<form className="officer-edit" onSubmit={event=>{
+                event.preventDefault();
+                act(selectedMode,selectedMode==='link'?{case:selectedCase}:{department,title});
               }}>
-                <label>Department<select name="department" required value={department}
-                  onChange={event=>setChoice(event.target.value)}>
-                  <option value="">Select a department</option>
-                  {account.departments.map(name=><option key={name}>{name}</option>)}
+                {!recommended&&!suggestedCase&&<p>Choose a department or an existing case after reviewing this report.</p>}
+                <label>Decision<select value={selectedMode} onChange={event=>setMode(event.target.value)}>
+                  <option value="create">Create case and assign task</option><option value="link">Link to an open case</option>
                 </select></label>
-                {recommended&&<small>Suggested: {recommended} · {source==='ai'?'AI recommendation':source==='ml'?'Prototype ML suggestion':'Based on issue type'}. Review before assigning.</small>}
-                <label className="officer-task-input">First task<input name="title" minLength={3}
-                  maxLength={140} required placeholder="Inspect and repair the streetlight"/></label>
-                <button className="btn primary" disabled={Boolean(busy)}>{busy==='create'?'Saving…':'Create case and assign task'}</button>
-              </form>:
-              <form onSubmit={event=>{
-                event.preventDefault();act('link',Object.fromEntries(new FormData(event.currentTarget)));
-              }}>
-                <label>Existing case<select name="case" required value={targetCase} onChange={event=>setTargetCase(event.target.value)}>
-                  <option value="">Select an open case</option>
+                {selectedMode==='create'?<>
+                  <label>Department<select required value={department} onChange={event=>setChoice(event.target.value)}>
+                    <option value="">Select a department</option>{departmentOptions}
+                  </select></label>
+                  <label>First task<input required minLength={3} maxLength={140} value={title}
+                    onChange={event=>setTaskTitle(event.target.value)}/></label>
+                </>:<label>Open case<select required value={selectedCase} onChange={event=>setTargetCase(event.target.value)}>
+                  <option value="">Select a case</option>
                   {(available.data||[]).filter(row=>row.status==='In Progress').map(row=>
                     <option key={row.reference} value={row.reference}>{row.reference} · {row.title}</option>)}
-                </select></label>
-                <ErrorNote message={available.error}/>
-                <button className="btn primary" disabled={Boolean(busy)}>{busy==='link'?'Linking…':'Link complaint'}</button>
+                </select></label>}
+                <ErrorNote message={selectedMode==='link'?available.error:''}/>
+                <button className="btn primary" disabled={Boolean(busy)}>{busy?'Saving…':selectedMode==='link'?'Confirm and link':'Confirm and assign'}</button>
               </form>}
-
+              {suggestion&&<details className="officer-related">
+                <summary>Related reports ({suggestion.candidates.length})</summary>
+                {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
+                  <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.title} · {row.reference}</Link>
+                  <small>{row.location} · {row.reason}</small>
+                  {row.caseReference&&<button type="button" className="btn outline" disabled={Boolean(busy)}
+                    onClick={()=>{setMode('link');setTargetCase(row.caseReference);setEditing(true);}}>
+                    Review link to {row.caseReference}
+                  </button>}
+                </li>)}</ul>:<p>No related reports were found in the recent search.</p>}
+              </details>}
+            </>}
           </>}
         </section>
       </div>
@@ -215,9 +238,10 @@ function Workspace({account}){
     <section className="card panel">
       <h2>Departmental tasks</h2>
       {item.tasks.length===0&&<p>No departments assigned yet.</p>}
-      {item.tasks.map(task=><article key={task.id} className="officer-task">
+      {item.tasks.map(task=><article key={task.id} id={'task-'+task.id} className="officer-task">
         <div className="panel-head"><h3>{task.title}</h3><Status value={task.status}/></div>
         <p>{task.department}</p>
+        {['Assigned','Returned','In Progress'].includes(task.status)&&<p>Waiting for the department to submit completion evidence.</p>}
         {task.evidence&&<p><strong>{task.evidence.demo?'Sample evidence':'Completion evidence'}</strong> · {task.evidence.note}</p>}
         {task.status==='Returned'&&<p><strong>Reason for return</strong> · {task.returnReason}</p>}
         {account.demo&&['Assigned','Returned'].includes(task.status)&&item.status==='In Progress'&&
@@ -256,12 +280,25 @@ function Workspace({account}){
 
 function Verification(){
   const result=useOfficerData('/verification');
-  return <><Heading title="Verification queue" subtitle="Open a case to inspect evidence, verify it, or return the task."/>
-    <section className="card panel"><Content result={result}>{rows=>rows.length?
-      <div className="report-list">{rows.map(row=><Link key={row.id} className="report-row" to={'/officer'+endpoint('cases',row.caseReference)}>
-        <div><strong>{row.title}</strong><small>{row.caseReference} · {row.department}{row.evidence?.demo?' · Sample evidence':''}</small></div>
-      </Link>)}</div>:<p>No tasks awaiting verification.</p>
-    }</Content></section></>;
+  return <><Heading title="Verification queue" subtitle="Review submitted evidence or check which tasks are still waiting for it."/>
+    <Content result={result}>{rows=>{
+      const ready=rows.filter(row=>row.status==='Awaiting verification');
+      const waiting=rows.filter(row=>row.status!=='Awaiting verification');
+      const links=items=><div className="report-list">{items.map(row=><Link key={row.id} className="report-row"
+        to={'/officer'+endpoint('cases',row.caseReference)}>
+        <div><strong>{row.title}</strong><small>{row.caseTitle} · {row.department}{row.evidence?.demo?' · Sample evidence':''}</small></div>
+        <Status value={row.status}/>
+      </Link>)}</div>;
+      return <div className="officer-queue">
+        <section className="card panel"><h2>Ready to verify ({ready.length})</h2>
+          {ready.length?links(ready):<p>Departments haven’t submitted completion evidence for any open task yet.</p>}
+        </section>
+        <section className="card panel"><h2>Waiting for evidence ({waiting.length})</h2>
+          {waiting.length?links(waiting):<p>No assigned work is waiting for evidence.</p>}
+        </section>
+      </div>;
+    }}</Content>
+  </>;
 }
 
 export default function Officer({account,logout}){
@@ -276,7 +313,7 @@ export default function Officer({account,logout}){
       <div className="subnav-top">
         <div className="subnav-left"><Brand to="/officer"/><span className="workspace-label">Grievance officer workspace</span></div>
         <div className="profile"><div><strong>{account.name}</strong><small>Grievance officer</small></div>
-          <button type="button" className="btn outline" onClick={signOut}>Sign out</button>
+          <button type="button" className="btn outline officer-signout" onClick={signOut}>Sign out</button>
         </div>
       </div>
       <nav className="tabs" aria-label="Officer navigation">
