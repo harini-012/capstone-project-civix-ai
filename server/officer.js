@@ -88,13 +88,23 @@ export async function installOfficer(app, db, cookie) {
     name:req.officer.name,departments,demo
   }));
   app.get('/api/officer/dashboard',officer,async(_req,res)=>{
-    const [total,linked,open,waiting]=await Promise.all([
-      complaints.countDocuments(),
+    const [total,linked,open,waiting,clarificationCounts]=await Promise.all([
+      complaints.countDocuments({status:'Submitted'}),
       cases.aggregate([{$project:{number:{$size:'$complaints'}}},{$group:{_id:null,total:{$sum:'$number'}}}]).toArray(),
       cases.countDocuments({status:'In Progress'}),
-      cases.aggregate([{$unwind:'$tasks'},{$match:{'tasks.status':'Awaiting verification'}},{$count:'total'}]).toArray()
+      cases.aggregate([{$unwind:'$tasks'},{$match:{'tasks.status':'Awaiting verification'}},{$count:'total'}]).toArray(),
+      complaints.aggregate([
+        {$match:{status:'Submitted','clarifications.0':{$exists:true}}},
+        {$lookup:{from:'cases',localField:'reference',foreignField:'complaints',as:'linkedCase'}},
+        {$match:{'linkedCase.0':{$exists:false}}},
+        {$project:{latest:{$arrayElemAt:['$clarifications',-1]}}},
+        {$group:{_id:'$latest.status',total:{$sum:1}}}
+      ]).toArray()
     ]);
-    res.json({newReports:Math.max(0,total-(linked[0]?.total??0)),open,waiting:waiting[0]?.total??0});
+    const clarification=Object.fromEntries(clarificationCounts.map(row=>[row._id,row.total]));
+    res.json({newReports:Math.max(0,total-(linked[0]?.total??0)-
+      (clarification.Waiting??0)-(clarification.Replied??0)),open,waiting:waiting[0]?.total??0,
+      clarificationWaiting:clarification.Waiting??0,clarificationReplied:clarification.Replied??0});
   });
   app.get('/api/officer/complaints',officer,async(_req,res)=>{
     const rows=await complaints.find({}, {projection:summary}).sort({createdAt:-1}).limit(200).toArray();
@@ -109,6 +119,26 @@ export async function installOfficer(app, db, cookie) {
     if(!report)return error(res,404,'Complaint not found.');
     const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1,status:1,reviewedComplaints:1}});
     res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,suggestedDepartment:ruleDepartment(report.title||'')||ruleDepartment(report.description||''),hasPhoto:Boolean(report.photo),needsReview:Boolean(report.review&&!linked?.reviewedComplaints?.includes(report.reference))});
+  });
+  app.post('/api/officer/complaints/:ref/clarifications',officer,async(req,res)=>{
+    const reference=req.params.ref;
+    const question=clean(req.body?.question);
+    if(question.length<10||question.length>400){
+      return error(res,400,'Enter a question of 10–400 characters.');
+    }
+    if(await cases.findOne({complaints:reference},{projection:{_id:1}})){
+      return error(res,409,'This complaint has already been routed to a case.');
+    }
+    const at=new Date();
+    const clarification={id:randomBytes(12).toString('hex'),question,askedAt:at,status:'Waiting'};
+    const result=await complaints.updateOne({
+      reference,status:'Submitted','clarifications.9':{$exists:false},
+      clarifications:{$not:{$elemMatch:{status:'Waiting'}}}
+    },{$push:{clarifications:clarification,timeline:{label:'Officer requested more information',at}}});
+    if(!result.modifiedCount){
+      return error(res,409,'This complaint is unavailable, already waiting for a reply, or has reached the request limit.');
+    }
+    res.status(201).json({clarification});
   });
   app.get('/api/officer/complaints/:ref/photo',officer,async(req,res)=>{
     const report=await complaints.findOne({reference:req.params.ref},{projection:{photo:1}});
@@ -243,11 +273,51 @@ export async function installOfficer(app, db, cookie) {
     if(!departments.includes(department)||title.length<3||title.length>140) {
       return error(res,400,'Select a department and enter a task of 3–140 characters.');
     }
+    const item=await cases.findOne({reference:req.params.ref,status:'In Progress'});
+    if(!item)return error(res,409,'This case is closed or unavailable.');
+    if(item.tasks.length>=40)return error(res,409,'This case has reached its task limit.');
+    if(item.tasks.some(row=>row.department===department&&row.title.trim().toLowerCase()===title.toLowerCase())){
+      return error(res,409,'That task is already assigned to this department.');
+    }
     const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned'};
-    const result=await cases.updateOne({reference:req.params.ref,status:'In Progress','tasks.39':{$exists:false}},
+    const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},
       {$push:{tasks:task,timeline:event('Task assigned to '+department)},$inc:{revision:1}});
-    if(!result.modifiedCount)return error(res,409,'The case is closed, unavailable, or has reached its task limit.');
+    if(!result.modifiedCount)return error(res,409,'Another officer updated this case. Refresh and retry.');
     res.status(201).json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/priority',officer,async(req,res)=>{
+    const priority=clean(req.body?.priority);
+    if(!['Normal','High'].includes(priority))return error(res,400,'Choose Normal or High priority.');
+    const result=await cases.updateOne({reference:req.params.ref,status:'In Progress'},
+      {$set:{priority,priorityAt:new Date(),priorityBy:req.officer._id},$inc:{revision:1}});
+    if(!result.matchedCount)return error(res,409,'Priority can only change on an open case.');
+    res.json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/tasks/:id/reassign',officer,async(req,res)=>{
+    const department=clean(req.body?.department);
+    const reason=clean(req.body?.reason);
+    if(!departments.includes(department)||reason.length<5||reason.length>300){
+      return error(res,400,'Select a department and enter a reason of 5–300 characters.');
+    }
+    const item=await cases.findOne({reference:req.params.ref,status:'In Progress'});
+    const task=item?.tasks.find(row=>row.id===req.params.id);
+    if(!task||!['Assigned','Returned'].includes(task.status)){
+      return error(res,409,'Only an assigned or returned task on an open case can be reassigned.');
+    }
+    if(department===task.department)return error(res,400,'Choose a different department.');
+    if(item.tasks.some(row=>row.id!==task.id&&row.department===department&&row.title.trim().toLowerCase()===task.title.trim().toLowerCase())){
+      return error(res,409,'The receiving department already has this task.');
+    }
+    const updated={...task,department,status:'Assigned',lastReassignment:{
+      from:task.department,to:department,reason,at:new Date(),officer:req.officer._id
+    }};
+    delete updated.evidence;
+    delete updated.returnReason;
+    const tasks=item.tasks.map(row=>row.id===task.id?updated:row);
+    const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},
+      {$set:{tasks},$push:{timeline:event(task.title+' reassigned to '+department)},$inc:{revision:1}});
+    if(!result.modifiedCount)return error(res,409,'Another officer updated this case. Refresh and retry.');
+    res.json({ok:true});
   });
   app.post('/api/officer/cases/:ref/tasks/:id',officer,async(req,res)=>{
     const action=clean(req.body?.action);

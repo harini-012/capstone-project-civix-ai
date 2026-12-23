@@ -656,3 +656,33 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
   .officer-stage-grid, .officer-queue { grid-template-columns: 1fr; }
   .auth-wrap .auth { margin: 0; }
 }
+/* Match service actions and workspace controls to the shared yellow theme. */
+.service-grid .service-action.btn.primary {
+  min-height: 52px; background: var(--accent); border-color: var(--accent); color: var(--ink);
+}
+.service-grid .service-action.btn.primary:hover {
+  background: var(--accent-hover); border-color: var(--accent-hover); color: var(--ink);
+}
+.officer-filters:has(label:nth-child(3)) { grid-template-columns: 2fr 1fr 1fr; }
+.report-row > .officer-row-status { display: flex; flex: 0 1 auto; gap: 8px; align-items: center; flex-wrap: wrap; }
+.officer-priority {
+  display: inline-block; padding: 4px 8px; border-radius: 6px;
+  border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--ink); font-size: .78rem;
+}
+.officer-priority-panel { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.officer-priority-panel form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.officer-priority-panel label { min-width: 145px; margin: 0; }
+.officer-reassignment-note { margin-top: 8px; }
+@media (max-width: 600px) {
+  .officer-filters:has(label:nth-child(3)) { grid-template-columns: 1fr; }
+}
+/* Officer–citizen clarification */
+.officer-clarification-queue .inline-actions { margin-top: 12px; }
+.clarification-panel { margin-top: 14px; }
+.clarification-panel form { margin-top: 12px; }
+.clarification-history { padding: 0; list-style: none; margin: 10px 0; }
+.clarification-history li {
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--accent-soft); margin-bottom: 8px;
+}
+.clarification-history p { margin: 2px 0 10px; overflow-wrap: anywhere; }

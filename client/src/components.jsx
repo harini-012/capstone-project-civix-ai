@@ -8,21 +8,24 @@ const ErrorNote=({message})=>message && <p className="error" role="alert">{messa
 
 const navItems=[['/citizen','Overview',LayoutDashboard],['/citizen/report','Report an issue',FilePlus2],['/citizen/complaints','My complaints',ClipboardList],['/citizen/notifications','Notifications',Bell],['/citizen/security','Account security',ShieldCheck]];
 
-function Portal({user,logout,children}) {
+function Portal({
+  user, logout, children, workspace='Citizen workspace', accountLabel='Citizen account',
+  root='/citizen', navigation=navItems, navigationLabel='Citizen navigation',
+}) {
   return <div className="portal">
     <header className="subnav">
       <div className="subnav-top">
       <div className="subnav-left">
-        <Brand to="/citizen"/>
-        <span className="workspace-label">Citizen workspace</span>
+        <Brand to={root}/>
+        <span className="workspace-label">{workspace}</span>
       </div>
       <div className="profile">
         <span>{user.name.slice(0,1).toUpperCase()}</span>
-        <div><strong>{user.name}</strong><small>Citizen account</small></div>
+        <div><strong>{user.name}</strong><small>{accountLabel}</small></div>
         <button type="button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>
       </div>
       </div>
-      <nav className="tabs" aria-label="Citizen navigation">{navItems.map(([url,name,Icon])=><NavLink end={url==='/citizen'} to={url} key={url}><Icon size={16}/><span>{name}</span></NavLink>)}</nav>
+      <nav className="tabs" aria-label={navigationLabel}>{navigation.map(([url,name,Icon])=><NavLink end={url===root} to={url} key={url}><Icon size={16}/><span>{name}</span></NavLink>)}</nav>
     </header>
     <main className="workspace">{children}</main>
   </div>;

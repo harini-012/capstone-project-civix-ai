@@ -318,6 +318,23 @@ app.get('/api/complaints/:reference/photo', citizen, async (req, res) => {
   res.type(report.photo.type).send(Buffer.from(report.photo.data.buffer));
 });
 
+app.post('/api/complaints/:reference/clarifications/:id/reply', citizen, writeLimit, async (req,res)=>{
+  const reply=clean(req.body?.reply);
+  if(reply.length<5||reply.length>800){
+    return fail(res,400,'Enter a reply of 5–800 characters.');
+  }
+  const at=new Date();
+  const result=await complaints.findOneAndUpdate({
+    ...filter(req),
+    clarifications:{$elemMatch:{id:req.params.id,status:'Waiting'}}
+  },{
+    $set:{'clarifications.$.reply':reply,'clarifications.$.repliedAt':at,'clarifications.$.status':'Replied'},
+    $push:{timeline:{label:'Citizen replied to the clarification request',at}}
+  },{returnDocument:'after',projection:{'photo.data':0}});
+  if(!result)return fail(res,404,'This request is unavailable or already answered.');
+  res.json(visible((await citizenCaseViews([result]))[0]));
+});
+
 app.post('/api/complaints/:reference/review', citizen, writeLimit, async (req, res) => {
   const reason = clean(req.body?.reason);
 

@@ -3,6 +3,7 @@ import {Link,useLocation,useParams} from 'react-router-dom';
 import {ArrowLeft,CheckCircle2,MapPin} from 'lucide-react';
 import {api,date} from '../api';
 import {Heading,Status,ErrorNote} from '../components';
+import ClarificationHistory from '../ClarificationHistory';
 
 function Details(){
   const {reference}=useParams();
@@ -11,6 +12,21 @@ function Details(){
   const [error,setError]=useState('');
   const [reviewError,setReviewError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [replyError,setReplyError]=useState('');
+  const [replying,setReplying]=useState(false);
+  const clarifications=report?.clarifications||[];
+  const pendingClarification=clarifications.find(item=>item.status==='Waiting');
+
+  async function replyToOfficer(event){
+    event.preventDefault();
+    const reply=new FormData(event.currentTarget).get('reply');
+    setReplying(true);setReplyError('');
+    try{
+      setReport(await api('/complaints/'+encodeURIComponent(reference)+'/clarifications/'
+        +encodeURIComponent(pendingClarification.id)+'/reply',{reply}));
+    }catch(err){setReplyError(err.message);}
+    finally{setReplying(false);}
+  }
   useEffect(()=>{
     let active=true;
     setReport(null);setError('');
@@ -40,6 +56,16 @@ function Details(){
     {report&&<><Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
       {location.state?.submitted&&<p className="success" role="status"><CheckCircle2 size={18}/> Complaint submitted. Your tracking reference is {report.reference}.</p>}
       {report.caseReference&&<p className="auth-note">Shared case {report.caseReference}. Use your own complaint reference to track this report.</p>}
+      {clarifications.length>0&&<section className="card panel clarification-panel">
+        <h2>{pendingClarification?'The officer needs more information':'Clarification history'}</h2>
+        <ClarificationHistory items={clarifications}/>
+        {pendingClarification&&<form key={pendingClarification.id} onSubmit={replyToOfficer}>
+          <label>Your reply<textarea name="reply" rows={3} required minLength={5} maxLength={800}
+            placeholder="Include details such as the nearest landmark or when the issue began."/></label>
+          <ErrorNote message={replyError}/>
+          <button className="btn primary" disabled={replying}>{replying?'Sending…':'Send reply to officer'}</button>
+        </form>}
+      </section>}
       <div className="detail-grid"><section className="card panel"><h2>Your report</h2><p className="preserve">{report.description}</p><p className="with-icon"><MapPin size={18}/>{report.location}</p>
       {report.pin&&<p>Location pin · {report.pin.lat}, {report.pin.lng}</p>}
       {report.hasPhoto&&<img className="evidence" src={'/api/complaints/'+encodeURIComponent(reference)+'/photo'} alt="Photo submitted with this complaint"/>}
