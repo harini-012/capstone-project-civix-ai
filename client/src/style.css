@@ -686,3 +686,69 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
   background: var(--accent-soft); margin-bottom: 8px;
 }
 .clarification-history p { margin: 2px 0 10px; overflow-wrap: anywhere; }
+/* Clickable titles, balanced action cards and separate work screens */
+.auth-wrap .recovery-reminder h1 { margin: 10px 0; font-size: clamp(1.45rem, 2.3vw, 1.8rem); }
+.recovery-reminder .recovery-choice-actions { display: grid; gap: 12px; margin-top: 20px; }
+.auth-wrap .recovery-reminder .auth-note { margin-top: 18px; }
+.title-card-list { display: grid; gap: 12px; }
+.title-card {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; min-height: 58px; padding: 14px 18px;
+  text-decoration: none; color: var(--ink);
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+.title-card span { overflow-wrap: anywhere; }
+.title-card svg { flex-shrink: 0; }
+.title-card:hover, .title-card:focus-visible {
+  background: var(--accent-soft); border-color: var(--accent-line); color: var(--ink); box-shadow: var(--shadow-lift);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .title-card:hover, .officer-stage:focus-within { transform: translateY(-2px); }
+}
+.officer-stage-grid > .card.panel { margin: 0; height: 100%; }
+.officer-stage-grid { align-items: stretch; }
+.officer-stage .btn.primary { width: 100%; margin-top: auto; }
+.officer-stage { transition: border-color 150ms ease, box-shadow 150ms ease; }
+.officer-stage:hover, .officer-stage:focus-within { border-color: var(--accent-line); box-shadow: var(--shadow-lift); }
+.case-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.case-priority-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; flex-basis: 100%; }
+.case-priority-form label { margin: 0; min-width: 150px; }
+.case-task-summary { list-style: none; margin: 10px 0 0; padding: 0; }
+.case-task-summary li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.evidence-review p, .evidence-review .inline-actions, .evidence-review form { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .title-card, .officer-stage { transition: none; }
+}
+/* Account recovery check and department workspaces */
+.recovery-check-page { display: grid; place-items: center; padding: clamp(28px, 7vw, 80px) 18px; min-height: 65vh; }
+.recovery-check { width: min(100%, 540px); border-top: 4px solid var(--accent); padding: clamp(20px, 5vw, 36px); }
+.recovery-check .icon { margin-bottom: 14px; }
+.recovery-check-label { color: var(--muted); font-size: .88rem; }
+.recovery-check h1 { font-size: clamp(1.6rem, 4vw, 2rem); line-height: 1.2; margin: 6px 0 12px; }
+.recovery-check-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.recovery-check-actions .btn { flex: 1 1 180px; }
+.recovery-check-note { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 12px; font-size: .87rem; }
+.department-board { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); gap: 16px; }
+.department-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; text-decoration: none; color: var(--ink); }
+.department-card:hover, .department-card:focus-visible { border-color: var(--accent-line); box-shadow: var(--shadow-lift); }
+.department-card h2 { font-size: 1rem; }
+.department-card dl { display: grid; gap: 4px; margin: 0; width: 100%; }
+.department-card dl div { display: flex; justify-content: space-between; gap: 8px; }
+.department-card dt { color: var(--muted); font-size: .88rem; }
+.department-card dd { margin: 0; font-weight: 600; }
+.department-card-action { display: inline-flex; align-items: center; gap: 5px; margin-top: auto; background: var(--accent-soft); padding: 4px 9px; border-radius: 6px; }
+.department-task-list { display: grid; gap: 16px; }
+.department-task-list > .card.panel { margin: 0; }
+.department-task > p, .department-task > details, .department-task > .inline-actions,
+.department-task > .btn, .department-task > form { margin-top: 12px; }
+.department-task summary { cursor: pointer; }
+
+.department-card { transition: transform .18s ease, box-shadow .18s ease; }
+.department-card:hover { transform: translateY(-2px); }
+@media (prefers-reduced-motion: reduce) { .department-card { transition: none; } .department-card:hover { transform: none; } }
+
+.inactivity-alert { display: block; background: #fff4d6; color: #573700; border: 1px solid #dfbb67; border-radius: 8px; padding: 12px; }
+.department-task > .inactivity-alert { margin-top: 14px; }
+.inactivity-alert p, .inactivity-alert form, .inactivity-alert button { margin-top: 8px; }
+.department-work-group { margin: 20px 0; }
+.department-work-group > summary { cursor: pointer; margin-bottom: 12px; }

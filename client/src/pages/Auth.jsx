@@ -1,3 +1,4 @@
+import {departments} from '../../../shared/departments.js';
 import React, {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate,useSearchParams} from 'react-router-dom';
 import {ShieldCheck,ArrowRight,Copy,Download} from 'lucide-react';
@@ -10,6 +11,8 @@ function Auth({mode,onLogin,onOfficerLogin}) {
   const navigate=useNavigate();
   const [params,setParams]=useSearchParams();
   const officer=!register && params.get('role')==='officer';
+  const department=!register && params.get('role')==='department';
+  const staff=officer||department;
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [account,setAccount]=useState(null);
@@ -37,6 +40,11 @@ function Auth({mode,onLogin,onOfficerLogin}) {
     event.preventDefault(); setError(''); setBusy(true);
     try {
       const credentials=Object.fromEntries(new FormData(event.currentTarget));
+      if(department){
+        await api('/department/login',credentials);
+        navigate('/department',{replace:true});
+        return;
+      }
       if(officer){
         await api('/officer/login',credentials);
         onOfficerLogin(await api('/officer/session'));
@@ -65,23 +73,21 @@ function Auth({mode,onLogin,onOfficerLogin}) {
     URL.revokeObjectURL(link.href);
   }
 
-  if(signedInAccount) return <main className="auth-wrap">
-    <section className="card auth recovery-reminder" aria-labelledby="recovery-reminder-title">
+  if(signedInAccount) return <main className="recovery-check-page">
+    <section className="card recovery-check" aria-labelledby="recovery-reminder-title">
       <span className="icon"><ShieldCheck size={23} aria-hidden="true"/></span>
-      <p role="status">You’re signed in.</p>
-      <h1 id="recovery-reminder-title" ref={reminderHeading} tabIndex={-1}>
-        Do you have your recovery code?
-      </h1>
-      <p>You’ll need your latest saved code if you forget your CIVIX AI password.</p>
-      <div className="recovery-choice-actions">
-        <button type="button" className="btn primary wide" onClick={()=>enter(signedInAccount)}>
-          {nextPage==='/citizen'?'Yes, continue to dashboard':'Yes, continue to report'} <ArrowRight size={17} aria-hidden="true"/>
+      <p className="recovery-check-label">Account security</p>
+      <h1 id="recovery-reminder-title" ref={reminderHeading} tabIndex={-1}>Do you have your recovery code?</h1>
+      <p>Keep your latest code somewhere private. You’ll need it if you forget your CIVIX AI password.</p>
+      <div className="recovery-check-actions">
+        <button type="button" className="btn primary" onClick={()=>enter(signedInAccount)}>
+          {nextPage==='/citizen'?'Yes, go to dashboard':'Yes, continue to report'} <ArrowRight size={17} aria-hidden="true"/>
         </button>
-        <button type="button" className="btn outline wide" onClick={()=>enter(signedInAccount,'/citizen/security')}>
+        <button type="button" className="btn outline" onClick={()=>enter(signedInAccount,'/citizen/security')}>
           No, open Account security
         </button>
       </div>
-      <p className="auth-note">If you create a new code in Account security, save it privately. It will replace any previous code.</p>
+      <p className="recovery-check-note">Creating a replacement code invalidates any previous code.</p>
     </section>
   </main>;
 
@@ -102,33 +108,40 @@ function Auth({mode,onLogin,onOfficerLogin}) {
 
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
-    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':'Sign in to CIVIX AI'}</h1>
-    <p>{register ? 'Create an account to submit reports and follow their progress.' : officer ? 'Use the staff account issued for grievance review.' : 'Sign in with your registered email to manage your complaints.'}</p>
+    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':department?'Department officer sign-in':'Sign in to CIVIX AI'}</h1>
+    <p>{register ? 'Create an account to submit reports and follow their progress.' : staff ? 'Use your assigned staff account.' : 'Sign in with your registered email to manage your complaints.'}</p>
     {!register&&<label className="auth-role">Account role
-      <select value={officer?'officer':'citizen'} disabled={busy} onChange={event=>{
+      <select value={officer?'officer':department?'department':'citizen'} disabled={busy} onChange={event=>{
         setError('');
         const next=new URLSearchParams(params);
-        if(event.target.value==='officer')next.set('role','officer');
+        if(event.target.value!=='citizen')next.set('role',event.target.value);
         else next.delete('role');
         setParams(next,{replace:true});
       }}>
         <option value="citizen">Citizen</option>
         <option value="officer">Public Grievance Officer</option>
+        <option value="department">Department Officer</option>
       </select>
     </label>}
-    <form key={officer?'officer':'citizen'} onSubmit={submit}>
+    <form key={officer?'officer':department?'department':'citizen'} onSubmit={submit}>
       {register&&<label>Full name<input name="name" minLength={2} maxLength={80} autoComplete="name" required/></label>}
+      {department&&<label>Department
+        <select name="department" defaultValue="" disabled={busy} required>
+          <option value="" disabled>Choose your department</option>
+          {departments.map(name=><option key={name} value={name}>{name}</option>)}
+        </select>
+      </label>}
       <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
       <PasswordField newPassword={register}/>
       <ErrorNote message={error}/><button className="btn primary wide" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'} <ArrowRight size={17}/></button>
     </form>
     {register
       ? <p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p>
-      : !officer && <div className="auth-help">
+      : !staff && <div className="auth-help">
           <Link className="btn outline wide" to="/forgot-password">Forgot password?</Link>
           <p>Use your saved recovery code to set a new CIVIX AI password.</p>
         </div>}
-    {!officer&&<p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={accountLink}>{register?'Sign in':'Create an account'}</Link></p>}
+    {!staff&&<p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={accountLink}>{register?'Sign in':'Create an account'}</Link></p>}
   </div></main>;
 }
 

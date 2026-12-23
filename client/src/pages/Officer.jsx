@@ -1,9 +1,10 @@
 import React, {useEffect,useState} from 'react';
 import {Link,Routes,Route,Navigate,useParams,useNavigate,useLocation,useSearchParams} from 'react-router-dom';
-import {ClipboardList,FolderOpen,LayoutDashboard,ShieldCheck} from 'lucide-react';
+import {Building2,ChevronRight,ClipboardList,FilePlus2,FolderOpen,LayoutDashboard,ShieldCheck} from 'lucide-react';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
 import ClarificationHistory from '../ClarificationHistory';
+import {DepartmentBoard,DepartmentDetail} from './DepartmentMonitor';
 
 const request=(path,data)=>api('/officer'+path,data);
 const endpoint=(type,ref)=>'/'+type+'/'+encodeURIComponent(ref);
@@ -31,11 +32,11 @@ function Overview(){
     <Content result={result}>{data=><><div className="officer-stage-grid">
       {[
         [data.newReports,'Review incoming reports','Read the complaint and confirm its suggested next action.','complaints','Open reports'],
-        [data.open,'Track assigned work','Check case tasks and see which departments still need to submit evidence.','cases','Open cases'],
+        [data.open,'Assign and track tasks','Choose an active case to assign work or change a department.','tasks','Open task assignment'],
         [data.waiting,'Verify submitted work','Review evidence before you close a case.','verification','Open verification']
       ].map(([value,label,detail,path,action],index)=><article className="card panel officer-stage" key={path}>
         <p className="officer-stage-count">{value}</p><h2>{index+1}. {label}</h2><p>{detail}</p>
-        <Link className={index===0?'btn primary':'btn outline'} to={'/officer/'+path}>{action}</Link>
+        <Link className="btn primary" to={'/officer/'+path}>{action}</Link>
       </article>)}
     </div>
     <section className="card panel officer-clarification-queue">
@@ -85,6 +86,10 @@ function Listing({type}){
           && (!priority||(row.priority||'Normal')===priority)
           && [row.reference,row.title,row.location,date(row.createdAt)].join(' ').toLowerCase().includes(query.trim().toLowerCase());
         });
+        if(!complaints)return filtered.length
+          ? <div className="title-card-list">{filtered.map(row=><Link className="card title-card" key={row.reference}
+            to={'/officer'+endpoint('cases',row.reference)}><span>{row.title}</span><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
+          : <p>No matching cases.</p>;
         return filtered.length ? <div className="report-list">{filtered.map(row=><Link className="report-row" key={row.reference}
           to={'/officer'+endpoint(type,row.reference)}>
           <div><strong>{row.title}</strong><small>{row.reference} · {row.location||date(row.createdAt)}</small></div>
@@ -141,8 +146,8 @@ function ComplaintReview({account}){
         await request(endpoint('cases',fields.case)+'/follow-up',{complaint:ref,title:fields.title,department:fields.department});
         navigate('/officer'+endpoint('cases',fields.case));
       }else if(action==='create'){
-        const item=await request('/cases',{complaint:ref,task:{title:fields.title,department:fields.department}});
-        navigate('/officer'+endpoint('cases',item.reference));
+        const item=await request('/cases',{complaint:ref});
+        navigate('/officer/tasks/'+encodeURIComponent(item.reference),{state:{department:fields.department,taskTitle:fields.title}});
       }else{
         await request(endpoint('cases',fields.case)+'/link',{complaint:ref});
         navigate('/officer'+endpoint('cases',fields.case));
@@ -227,7 +232,7 @@ function ComplaintReview({account}){
                 <div className="inline-actions officer-confirm">
                   <button type="button" className="btn primary" disabled={Boolean(busy)} onClick={()=>
                     suggestedCase?act('link',{case:suggestedCase}):act('create',{department,title})}>
-                    {busy?'Saving…':suggestedCase?'Confirm and link':'Confirm and assign'}
+                    {busy?'Saving…':suggestedCase?'Confirm and link':'Create case and open Task Assignment'}
                   </button>
                   <button type="button" className="btn outline" disabled={Boolean(busy)} onClick={()=>setEditing(true)}>Change decision</button>
                 </div>
@@ -238,13 +243,13 @@ function ComplaintReview({account}){
               }}>
                 {!recommended&&!suggestedCase&&<p>Choose a department or an existing case after reviewing this report.</p>}
                 <label>Decision<select value={selectedMode} onChange={event=>setMode(event.target.value)}>
-                  <option value="create">Create case and assign task</option><option value="link">Link to an open case</option>
+                  <option value="create">Create a case</option><option value="link">Link to an open case</option>
                 </select></label>
                 {selectedMode==='create'?<>
                   <label>Department<select required value={department} onChange={event=>setChoice(event.target.value)}>
                     <option value="">Select a department</option>{departmentOptions}
                   </select></label>
-                  <label>First task<input required minLength={3} maxLength={140} value={title}
+                  <label>Suggested task text<input required minLength={3} maxLength={140} value={title}
                     onChange={event=>setTaskTitle(event.target.value)}/></label>
                 </>:<label>Open case<select required value={selectedCase} onChange={event=>setTargetCase(event.target.value)}>
                   <option value="">Select a case</option>
@@ -252,7 +257,7 @@ function ComplaintReview({account}){
                     <option key={row.reference} value={row.reference}>{row.reference} · {row.title}</option>)}
                 </select></label>}
                 <ErrorNote message={selectedMode==='link'?available.error:''}/>
-                <button className="btn primary" disabled={Boolean(busy)}>{busy?'Saving…':selectedMode==='link'?'Confirm and link':'Confirm and assign'}</button>
+                <button className="btn primary" disabled={Boolean(busy)}>{busy?'Saving…':selectedMode==='link'?'Confirm and link':'Create case and open Task Assignment'}</button>
               </form>}
               {suggestion&&<details className="officer-related">
                 <summary>Related reports ({suggestion.candidates.length})</summary>
@@ -273,7 +278,89 @@ function ComplaintReview({account}){
   }}</Content>;
 }
 
-function Workspace({account}){
+function Workspace(){
+  const {ref}=useParams();
+  const {state}=useLocation();
+  const path=endpoint('cases',ref);
+  const [revision,setRevision]=useState(0);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [showPriority,setShowPriority]=useState(false);
+  const result=useOfficerData(path,revision);
+  async function act(suffix,data,message){
+    setBusy(true);setError('');setNotice('');
+    try{
+      await request(path+suffix,data);
+      setRevision(value=>value+1);
+      setShowPriority(false);
+      setNotice(message);
+    }catch(err){setError(err.message);}
+    finally{setBusy(false);}
+  }
+  return <Content result={result}>{item=>{
+    const verified=item.tasks.filter(row=>row.status==='Verified').length;
+    const complete=item.tasks.length>0&&verified===item.tasks.length;
+    return <>
+      <Link className="back" to="/officer/cases">← Cases</Link>
+      <Heading title={item.title} subtitle={item.reference} action={<Status value={item.status}/>}/>
+      <ErrorNote message={error}/>
+      {notice&&<p className="success" role="status">{notice}</p>}
+      <section className="card panel case-summary">
+        <div><h2>Case progress</h2><p>{verified} of {item.tasks.length} tasks verified</p></div>
+        <div className="inline-actions"><span className="officer-priority">{item.priority||'Normal'} priority</span>
+          {item.status==='In Progress'&&<button type="button" className="btn outline" aria-expanded={showPriority}
+            onClick={()=>setShowPriority(value=>!value)}>{showPriority?'Cancel':'Change priority'}</button>}
+        </div>
+        {showPriority&&<form className="case-priority-form" onSubmit={event=>{
+          event.preventDefault();act('/priority',Object.fromEntries(new FormData(event.currentTarget)),'Case priority saved.');
+        }}>
+          <label>Priority<select name="priority" defaultValue={item.priority||'Normal'}>
+            <option>Normal</option><option>High</option>
+          </select></label>
+          <button className="btn primary" disabled={busy}>Save priority</button>
+        </form>}
+      </section>
+      <section className="card panel">
+        <div className="panel-head"><h2>Assigned work</h2>
+          {item.status==='In Progress'&&<Link className="btn primary" state={{department:state?.department}}
+            to={'/officer/tasks/'+encodeURIComponent(ref)}>Open Task Assignment</Link>}
+        </div>
+        {item.tasks.length?<ul className="case-task-summary">{item.tasks.map(row=><li key={row.id}>
+          <span>{row.title}<small>{row.department}</small></span><Status value={row.status}/>
+        </li>)}</ul>:<p>This case needs its first task.</p>}
+      </section>
+      <section className="card panel">
+        <details><summary>Linked complaints ({item.reports.length})</summary><ul>
+          {item.reports.map(report=><li key={report.reference}>
+            <Link to={'/officer'+endpoint('complaints',report.reference)}>{report.title} · {report.reference}</Link>
+          </li>)}
+        </ul></details>
+        <details><summary>Case timeline</summary><ol className="timeline">
+          {item.timeline.map((entry,index)=><li key={index}><strong>{entry.label}</strong><small>{date(entry.at)}</small></li>)}
+        </ol></details>
+        {item.status==='In Progress'&&<div className="officer-next">
+          <p>{complete?'All assigned tasks have been verified.':'Close this case after all assigned tasks are verified.'}</p>
+          <button className="btn primary" disabled={busy||!complete} onClick={()=>act('/close',{},'Case closed.')}>Close case</button>
+        </div>}
+      </section>
+    </>;
+  }}</Content>;
+}
+
+function TaskAssignment(){
+  const result=useOfficerData('/cases');
+  return <><Heading title="Task Assignment" subtitle="Choose an open case to assign work or change its assigned department."/>
+    <Content result={result}>{rows=>{
+      const open=rows.filter(row=>row.status==='In Progress');
+      return open.length?<div className="title-card-list">{open.map(row=><Link className="card title-card" key={row.reference}
+        to={'/officer/tasks/'+encodeURIComponent(row.reference)}><span>{row.title}</span><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
+        :<p>No open cases. Review a new report from Incoming complaints to create one.</p>;
+    }}</Content>
+  </>;
+}
+
+function TaskWorkspace({account}){
   const {ref}=useParams();
   const {state}=useLocation();
   const suggested=account.departments.includes(state?.department)?state.department:'';
@@ -298,25 +385,10 @@ function Workspace({account}){
     finally{setBusy(false);}
   }
   return <Content result={result}>{item=><>
-    <Heading title={item.title} subtitle={item.reference} action={<Status value={item.status}/>}/>
+    <Link className="back" to="/officer/tasks">← Task assignment</Link>
+    <Heading title={item.title} subtitle={item.reference+' · Task assignment'} action={<Status value={item.status}/>}/>
     <ErrorNote message={error}/>
     {notice&&<p className="success" role="status">{notice}</p>}
-    <section className="card panel officer-priority-panel">
-      <div><h2>Case priority</h2><p>{item.priority||'Normal'} priority</p></div>
-      {item.status==='In Progress'&&<form onSubmit={event=>{
-        event.preventDefault();
-        act('/priority',Object.fromEntries(new FormData(event.currentTarget)),'Case priority updated.');
-      }}>
-        <label>Priority<select key={item.priority||'Normal'} name="priority" defaultValue={item.priority||'Normal'}>
-          <option>Normal</option><option>High</option>
-        </select></label>
-        <button className="btn outline" disabled={busy}>Save priority</button>
-      </form>}
-    </section>
-    <section className="card panel">
-      <h2>Linked complaints</h2>
-      <ul>{item.reports.map(report=><li key={report.reference}><Link to={'/officer'+endpoint('complaints',report.reference)}>{report.reference} · {report.title}</Link></li>)}</ul>
-    </section>
     <section className="card panel">
       <div className="panel-head">
         <h2>Departmental tasks ({item.tasks.length})</h2>
@@ -352,67 +424,92 @@ function Workspace({account}){
           <label>Reason for changing department<input name="reason" minLength={5} maxLength={300} required/></label>
           <button className="btn primary" disabled={busy}>Save reassignment</button>
         </form>}
-        {account.demo&&['Assigned','Returned'].includes(task.status)&&item.status==='In Progress'&&
-          <button className="btn outline" disabled={busy} onClick={()=>act('/tasks/'+task.id,{action:'demo-evidence'})}>Add sample evidence</button>}
-        {task.status==='Awaiting verification'&&<div className="officer-next">
-          <button className="btn primary" disabled={busy} onClick={()=>act('/tasks/'+task.id,{action:'verify'})}>Verify evidence</button>
-          <form onSubmit={event=>{event.preventDefault();act('/tasks/'+task.id,{
-            action:'return',note:new FormData(event.currentTarget).get('note')
-          });}}>
-            <label>Reason for returning this task<input name="note" minLength={5} maxLength={500} required/></label>
-            <button className="btn outline" disabled={busy}>Return task</button>
-          </form>
-        </div>}
+        {task.status==='Awaiting verification'&&task.evidence?.note?.trim()&&!task.evidence.demo&&<Link className="btn outline"
+          to={'/officer/verification/'+encodeURIComponent(item.reference)+'/'+encodeURIComponent(task.id)}>Review submitted evidence</Link>}
       </article>)}
       {item.status==='In Progress'&&(addTask||item.tasks.length===0)&&<form className="officer-next" onSubmit={event=>{
         event.preventDefault();act('/tasks',Object.fromEntries(new FormData(event.currentTarget)),'Task assigned.');
       }}>
         <h3>{item.tasks.length?'Assign another task':'Assign the first task'}</h3>
-        <label>Task description<input name="title" minLength={3} maxLength={140} required/></label>
+        <label>Task description<input name="title" minLength={3} maxLength={140} required defaultValue={item.tasks.length===0?state?.taskTitle||'':''}/></label>
         <label>Department<select name="department" defaultValue={suggested} required><option value="">Select a department</option>
           {account.departments.map(name=><option key={name}>{name}</option>)}</select></label>
         <button className="btn primary" disabled={busy}>Assign task</button>
       </form>}
-    </section>
-    <section className="card panel">
-      <h2>Case timeline</h2><ol className="timeline">{item.timeline.map((entry,index)=><li key={index}>
-        <strong>{entry.label}</strong><small>{date(entry.at)}</small>
-      </li>)}</ol>
-      {item.status==='In Progress'&&<div className="officer-next">
-        <p>{item.tasks.filter(task=>task.status==='Verified').length} of {item.tasks.length} tasks verified. Verify all assigned tasks before closing the case.</p>
-        <button className="btn primary" disabled={busy||!item.tasks.length||item.tasks.some(task=>task.status!=='Verified')} onClick={()=>act('/close',{})}>Close case</button>
-      </div>}
     </section>
   </>}</Content>;
 }
 
 function Verification(){
   const result=useOfficerData('/verification');
-  return <><Heading title="Verification queue" subtitle="Review submitted evidence or check which tasks are still waiting for it."/>
-    <Content result={result}>{rows=>{
-      const ready=rows.filter(row=>row.status==='Awaiting verification');
-      const waiting=rows.filter(row=>row.status!=='Awaiting verification');
-      const links=items=><div className="report-list">{items.map(row=><Link key={row.id} className="report-row"
-        to={'/officer'+endpoint('cases',row.caseReference)}>
-        <div><strong>{row.title}</strong><small>{row.caseTitle} · {row.department}{row.evidence?.demo?' · Sample evidence':''}</small></div>
+  const {state}=useLocation();
+  return <><Heading title="Verification queue" subtitle="Review completed work submitted by a department."/>
+    {state?.result&&<p className="success" role="status">{state.result}</p>}
+    <Content result={result}>{rows=><section className="card panel">
+      <h2>Ready to verify ({rows.length})</h2>
+      {rows.length?<div className="report-list">{rows.map(row=><Link key={row.caseReference+row.id} className="report-row"
+        to={'/officer/verification/'+encodeURIComponent(row.caseReference)+'/'+encodeURIComponent(row.id)}>
+        <div><strong>{row.title}</strong><small>{row.caseTitle} · {row.department}</small></div>
         <Status value={row.status}/>
-      </Link>)}</div>;
-      return <div className="officer-queue">
-        <section className="card panel"><h2>Ready to verify ({ready.length})</h2>
-          {ready.length?links(ready):<p>Departments haven’t submitted completion evidence for any open task yet.</p>}
-        </section>
-        <section className="card panel"><h2>Waiting for evidence ({waiting.length})</h2>
-          {waiting.length?links(waiting):<p>No assigned work is waiting for evidence.</p>}
-        </section>
-      </div>;
-    }}</Content>
+      </Link>)}</div>:<><p>Completed tasks appear here after a department submits evidence.</p>
+        <Link className="btn outline" to="/officer/departments">Track department work</Link></>}
+    </section>}</Content>
   </>;
+}
+
+function VerifyTask(){
+  const {ref,taskId}=useParams();
+  const navigate=useNavigate();
+  const path=endpoint('cases',ref);
+  const result=useOfficerData(path);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [returning,setReturning]=useState(false);
+  async function submit(action,note){
+    if(busy)return;
+    setBusy(true);setError('');
+    try{
+      await request(path+'/tasks/'+encodeURIComponent(taskId),{action,note});
+      navigate('/officer/verification',{replace:true,state:{
+        result:action==='verify'?'Evidence verified.':'Task returned to the department.'
+      }});
+    }catch(err){setError(err.message);}
+    finally{setBusy(false);}
+  }
+  return <Content result={result}>{item=>{
+    const task=item.tasks.find(row=>row.id===taskId);
+    return <>
+      <Link className="back" to="/officer/verification">← Verification queue</Link>
+      <Heading title={task?.title||'Task unavailable'} subtitle={item.title+' · '+item.reference}/>
+      <ErrorNote message={error}/>
+      {item.status==='In Progress'&&task?.status==='Awaiting verification'&&task.evidence?.note?.trim()&&!task.evidence.demo?<section className="card panel evidence-review">
+        <h2>Completion evidence</h2>
+        <p><strong>Department</strong> · {task.department}</p>
+        {task.evidence?.demo&&<p className="auth-note">Sample evidence for demonstration</p>}
+        <p className="preserve">{task.evidence?.note||'No completion note was submitted.'}</p>
+        <div className="inline-actions">
+          <button type="button" className="btn primary" disabled={busy||!task.evidence?.note}
+            onClick={()=>submit('verify')}>Verify evidence</button>
+          <button type="button" className="btn outline" disabled={busy} aria-expanded={returning}
+            onClick={()=>setReturning(value=>!value)}>{returning?'Cancel return':'Return for correction'}</button>
+        </div>
+        {returning&&<form onSubmit={event=>{
+          event.preventDefault();submit('return',new FormData(event.currentTarget).get('note'));
+        }}>
+          <label>Reason for return<textarea name="note" rows={3} minLength={5} maxLength={500} required/></label>
+          <button className="btn primary" disabled={busy||!task.evidence?.note}>Return task</button>
+        </form>}
+      </section>:<p>This task is no longer awaiting verification.</p>}
+    </>;
+  }}</Content>;
 }
 
 const officerNavigation=[
   ['/officer','Overview',LayoutDashboard],
   ['/officer/complaints','Incoming complaints',ClipboardList],
   ['/officer/cases','Cases',FolderOpen],
+  ['/officer/tasks','Task Assignment',FilePlus2],
+  ['/officer/departments','Departments',Building2],
   ['/officer/verification','Verification queue',ShieldCheck],
 ];
 
@@ -432,7 +529,12 @@ export default function Officer({account,logout}){
         <Route path="complaints" element={<Listing key="complaints" type="complaints"/>}/>
         <Route path="complaints/:ref" element={<KeyedReview account={account}/>}/>
         <Route path="cases" element={<Listing key="cases" type="cases"/>}/>
-        <Route path="cases/:ref" element={<KeyedWorkspace account={account}/>}/>
+        <Route path="cases/:ref" element={<KeyedWorkspace/>}/>
+        <Route path="tasks" element={<TaskAssignment/>}/>
+        <Route path="departments" element={<DepartmentBoard/>}/>
+        <Route path="departments/:name" element={<DepartmentDetail/>}/>
+        <Route path="tasks/:ref" element={<KeyedTaskWorkspace account={account}/>}/>
+        <Route path="verification/:ref/:taskId" element={<VerifyTask/>}/>
         <Route path="verification" element={<Verification/>}/>
         <Route path="*" element={<Navigate to="/officer" replace/>}/>
       </Routes>
@@ -444,7 +546,12 @@ function KeyedReview({account}){
   return <ComplaintReview key={ref} account={account}/>;
 }
 
-function KeyedWorkspace({account}){
+function KeyedWorkspace(){
   const {ref}=useParams();
-  return <Workspace key={ref} account={account}/>;
+  return <Workspace key={ref}/>;
+}
+
+function KeyedTaskWorkspace({account}){
+  const {ref}=useParams();
+  return <TaskWorkspace key={ref} account={account}/>;
 }

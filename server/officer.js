@@ -1,17 +1,14 @@
+import {taskActivity,taskPriority,taskOrder} from './task-progress.js';
 import {randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import jwt from 'jsonwebtoken';
 import {ObjectId} from 'mongodb';
 import {rateLimit} from 'express-rate-limit';
+import {departments} from './departments.js';
 
 const deriveKey = promisify(scrypt);
 const role = 'grievance-officer';
 const sessionName = 'civix_officer';
-const departments = [
-  'Public Grievance', 'Education', 'Healthcare', 'Government Schemes & Finance',
-  'Transport & Infrastructure', 'Agriculture', 'Disaster & Emergency Management',
-  'Employment & Skill Development', 'Land & Property Administration', 'Environmental Monitoring',
-];
 function normalizeIssue(text){
   return (text||'').toLowerCase()
     .replace(/\bwatt?er[\s-]*log(?:g?ing|ged)?\b/g,'waterlogging')
@@ -31,6 +28,9 @@ function ruleDepartment(text){
   if(type)return 'Transport & Infrastructure';
   return null;
 }
+const readyForVerification = task => task?.status === 'Awaiting verification'
+  && task.evidence?.demo !== true && typeof task.evidence?.note === 'string'
+  && task.evidence.note.trim().length > 0;
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const error = (res, status, message) => res.status(status).json({error:message});
 const reference = () => 'CASE-' + randomBytes(6).toString('hex').toUpperCase();
@@ -46,7 +46,6 @@ export async function installOfficer(app, db, cookie) {
   await cases.createIndex({reference:1},{unique:true});
   await cases.createIndex({complaints:1},{unique:true});
   const secret = process.env.SESSION_SECRET;
-  const demo = process.env.OFFICER_DEMO_EVIDENCE === 'true';
 
   async function officer(req,res,next) {
     const token = req.headers.cookie?.split(';').map(item=>item.trim())
@@ -85,14 +84,15 @@ export async function installOfficer(app, db, cookie) {
   });
   app.post('/api/officer/logout',(_req,res)=>res.clearCookie(sessionName,cookie).json({ok:true}));
   app.get('/api/officer/session',officer,(req,res)=>res.json({
-    name:req.officer.name,departments,demo
+    name:req.officer.name,departments
   }));
   app.get('/api/officer/dashboard',officer,async(_req,res)=>{
     const [total,linked,open,waiting,clarificationCounts]=await Promise.all([
       complaints.countDocuments({status:'Submitted'}),
       cases.aggregate([{$project:{number:{$size:'$complaints'}}},{$group:{_id:null,total:{$sum:'$number'}}}]).toArray(),
       cases.countDocuments({status:'In Progress'}),
-      cases.aggregate([{$unwind:'$tasks'},{$match:{'tasks.status':'Awaiting verification'}},{$count:'total'}]).toArray(),
+      cases.find({status:'In Progress','tasks.status':'Awaiting verification'},
+        {projection:{tasks:1}}).toArray(),
       complaints.aggregate([
         {$match:{status:'Submitted','clarifications.0':{$exists:true}}},
         {$lookup:{from:'cases',localField:'reference',foreignField:'complaints',as:'linkedCase'}},
@@ -103,7 +103,7 @@ export async function installOfficer(app, db, cookie) {
     ]);
     const clarification=Object.fromEntries(clarificationCounts.map(row=>[row._id,row.total]));
     res.json({newReports:Math.max(0,total-(linked[0]?.total??0)-
-      (clarification.Waiting??0)-(clarification.Replied??0)),open,waiting:waiting[0]?.total??0,
+      (clarification.Waiting??0)-(clarification.Replied??0)),open,waiting:waiting.reduce((total,item)=>total+item.tasks.filter(readyForVerification).length,0),
       clarificationWaiting:clarification.Waiting??0,clarificationReplied:clarification.Replied??0});
   });
   app.get('/api/officer/complaints',officer,async(_req,res)=>{
@@ -212,13 +212,82 @@ export async function installOfficer(app, db, cookie) {
   app.get('/api/officer/cases',officer,async(_req,res)=>{
     res.json(await cases.find({},{projection:{timeline:0}}).sort({createdAt:-1}).limit(200).toArray());
   });
+  const trackingProjection={reference:1,title:1,status:1,priority:1,createdAt:1,timeline:1,tasks:1};
+  const taskStatus=task=>task.status==='Awaiting verification'&&task.evidence?.demo===true
+    ? 'Assigned' : task.status;
+  const currentEscalation=(task,since)=>task.escalations?.find(row=>row.since===since&&row.department===task.department);
+  app.get('/api/officer/departments',officer,async(_req,res)=>{
+    const board=Object.fromEntries(departments.map(name=>[name,{name,counts:{},inactive:0,needsEscalation:0}]));
+    for await(const item of cases.find({}, {projection:trackingProjection})){
+      for(const task of item.tasks??[]){
+        const card=board[task.department];
+        if(!card)continue;
+        const status=taskStatus(task);
+        card.counts[status]=(card.counts[status]??0)+1;
+        const {inactive,since}=taskActivity(item,task);
+        if(inactive){
+          card.inactive++;
+          if(!currentEscalation(task,since))card.needsEscalation++;
+        }
+      }
+    }
+    res.json(departments.map(name=>board[name]));
+  });
+  app.get('/api/officer/departments/:name',officer,async(req,res)=>{
+    const name=req.params.name;
+    if(!departments.includes(name))return error(res,404,'Department not found.');
+    const rows=await cases.find({'tasks.department':name},{projection:trackingProjection}).toArray();
+    res.json(rows.flatMap(item=>item.tasks.filter(task=>task.department===name).map(task=>{
+      const activity=taskActivity(item,task);
+      return {id:task.id,title:task.title,status:taskStatus(task),caseReference:item.reference,caseTitle:item.title,
+        caseStatus:item.status,priority:taskPriority(item),departmentUpdates:task.departmentUpdates||[],
+        evidence:task.evidence,...activity,escalation:currentEscalation(task,activity.since)??null};
+    })).sort(taskOrder));
+  });
+  app.post('/api/officer/cases/:ref/tasks/:id/escalation/:action',officer,limit,async(req,res)=>{
+    const {ref,id,action}=req.params;
+    if(!['draft','send'].includes(action))return error(res,404,'Escalation action not found.');
+    const item=await cases.findOne({reference:ref,status:'In Progress'});
+    const task=item?.tasks.find(row=>row.id===id);
+    if(!task)return error(res,404,'Open task not found.');
+    const {since,inactive}=taskActivity(item,task);
+    if(!inactive||currentEscalation(task,since))return error(res,409,'This task no longer needs a new escalation. Refresh the department page.');
+    if(action==='draft'){
+      const {AI_SERVICE_URL,AI_SERVICE_TOKEN}=process.env;
+      if(AI_SERVICE_URL&&AI_SERVICE_TOKEN){
+        try{
+          const result=await fetch(new URL('/escalation-draft',AI_SERVICE_URL),{
+            method:'POST',signal:AbortSignal.timeout(18_000),
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+AI_SERVICE_TOKEN},
+            body:JSON.stringify({priority:taskPriority(item)})
+          });
+          if(result.ok){
+            const {message}=await result.json();
+            if(typeof message==='string'&&message.trim().length>=10&&message.length<=1200){
+              return res.json({message:message.trim(),source:'ai',since});
+            }
+          }
+        }catch{ /* Use the standard escalation template when drafting is unavailable. */ }
+      }
+      return res.json({since,source:'template',message:
+        'There has been no department update on this task for at least 48 hours. Please record the current progress, any blocker, and the expected next step.'});
+    }
+    if(req.body?.since!==since)return error(res,409,'Task activity changed. Refresh and review the new status.');
+    const message=clean(req.body?.message);
+    if(message.length<10||message.length>1200)return error(res,400,'Enter an escalation message of 10–1,200 characters.');
+    const escalation={department:task.department,since,message,at:new Date()};
+    const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},{
+      $push:{'tasks.$[task].escalations':{$each:[escalation],$slice:-30}},
+      $inc:{revision:1}
+    },{arrayFilters:[{'task.id':id,'task.department':task.department}]});
+    if(!result.modifiedCount)return error(res,409,'This case changed. Refresh and retry.');
+    res.status(201).json({escalation});
+  });
   app.get('/api/officer/verification',officer,async(_req,res)=>{
-    const active=['Awaiting verification','Assigned','Returned','In Progress'];
-    const rows=await cases.find({status:'In Progress','tasks.status':{$in:active}},
-      {projection:{reference:1,title:1,tasks:1}}).limit(200).toArray();
-    res.json(rows.flatMap(item=>item.tasks.filter(task=>active.includes(task.status))
+    const rows=await cases.find({status:'In Progress','tasks.status':'Awaiting verification'},
+      {projection:{reference:1,title:1,tasks:1}}).toArray();
+    res.json(rows.flatMap(item=>item.tasks.filter(readyForVerification)
       .map(task=>({id:task.id,title:task.title,department:task.department,status:task.status,
-        evidence:task.evidence?{demo:Boolean(task.evidence.demo)}:null,
         caseReference:item.reference,caseTitle:item.title}))));
   });
   app.get('/api/officer/cases/:ref',officer,async(req,res)=>{
@@ -241,7 +310,7 @@ export async function installOfficer(app, db, cookie) {
       if(!departments.includes(department)||title.length<3||title.length>140){
         return error(res,400,'Select a department and enter a task of 3–140 characters.');
       }
-      tasks.push({id:randomBytes(10).toString('hex'),title,department,status:'Assigned'});
+      tasks.push({id:randomBytes(10).toString('hex'),title,department,status:'Assigned',assignedAt:new Date()});
       timeline.push(event('Task assigned to '+department));
     }
     const item={reference:reference(),title:report.title,complaints:[complaint],status:'In Progress',
@@ -279,7 +348,7 @@ export async function installOfficer(app, db, cookie) {
     if(item.tasks.some(row=>row.department===department&&row.title.trim().toLowerCase()===title.toLowerCase())){
       return error(res,409,'That task is already assigned to this department.');
     }
-    const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned'};
+    const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned',assignedAt:new Date()};
     const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},
       {$push:{tasks:task,timeline:event('Task assigned to '+department)},$inc:{revision:1}});
     if(!result.modifiedCount)return error(res,409,'Another officer updated this case. Refresh and retry.');
@@ -322,21 +391,16 @@ export async function installOfficer(app, db, cookie) {
   app.post('/api/officer/cases/:ref/tasks/:id',officer,async(req,res)=>{
     const action=clean(req.body?.action);
     const note=clean(req.body?.note);
-    if(!['verify','return','demo-evidence'].includes(action))return error(res,400,'Choose a valid action.');
-    if(action==='demo-evidence'&&!demo)return error(res,403,'Sample evidence is disabled.');
+    if(!['verify','return'].includes(action))return error(res,400,'Choose a valid action.');
     if(action==='return'&&(note.length<5||note.length>500))return error(res,400,'Enter a reason of 5–500 characters.');
     const item=await cases.findOne({reference:req.params.ref,status:'In Progress'});
     if(!item)return error(res,404,'Open case not found.');
     const task=item.tasks.find(task=>task.id===req.params.id);
-    const allowed=action==='demo-evidence'
-      ? ['Assigned','Returned'].includes(task?.status)
-      : task?.status==='Awaiting verification' && typeof task.evidence?.note==='string' && task.evidence.note.trim().length>0;
-    if(!allowed)return error(res,409,'This task is no longer ready for that action.');
-    const status=action==='verify'?'Verified':action==='return'?'Returned':'Awaiting verification';
+    if(!readyForVerification(task))return error(res,409,'This task needs a department completion submission.');
+    const status=action==='verify'?'Verified':'Returned';
     const tasks=item.tasks.map(row=>row.id===task.id?{
       ...row,status,
-      ...(action==='demo-evidence'?{evidence:{note:'Simulated departmental completion for the capstone demonstration.',demo:true}}:{}),
-      ...(action==='return'?{returnReason:note}:{}),
+      ...(action==='return'?{returnReason:note,returnedAt:new Date()}:{}),
       ...(action==='verify'?{verifiedAt:new Date(),verifiedBy:req.officer._id}:{})
     }:row);
     const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},
@@ -353,7 +417,7 @@ export async function installOfficer(app, db, cookie) {
     }
     const report=await complaints.findOne({reference:complaint,'review.at':{$exists:true}},{projection:{reference:1}});
     if(!report)return error(res,404,'Review request not found.');
-    const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned'};
+    const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned',assignedAt:new Date()};
     const result=await cases.updateOne({reference:req.params.ref,complaints:complaint,
       reviewedComplaints:{$ne:complaint},'tasks.39':{$exists:false}},
       {$set:{status:'In Progress'},$unset:{closedAt:''},$addToSet:{reviewedComplaints:complaint},

@@ -8,6 +8,7 @@ import { ObjectId } from 'mongodb';
 import { connect } from './db.js';
 import { installPasswordReset } from './password-reset.js';
 import { installOfficer } from './officer.js';
+import {registerDepartmentPortal} from './departments.js';
 
 const { SESSION_SECRET, GROQ_API_KEY } = process.env;
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
@@ -125,6 +126,7 @@ function login(res, user, extra = {}) {
 
 installPasswordReset(app, users, cookie, citizen);
 const citizenCaseViews = await installOfficer(app, db, cookie);
+registerDepartmentPortal(app, db, cookie);
 
 app.get('/api/health', async (_req, res) => {
   await db.command({ ping: 1 });

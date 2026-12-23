@@ -24,6 +24,7 @@ import Notifications from './pages/Notifications';
 import PasswordRecovery, { AccountSecurity } from './pages/PasswordRecovery';
 
 import Officer from './pages/Officer';
+import DepartmentWorkspace from './pages/DepartmentWorkspace';
 import './style.css';
 
 function App() {
@@ -36,6 +37,7 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const isOfficerPage = location.pathname === '/officer' || location.pathname.startsWith('/officer/');
+  const isDepartmentPage=location.pathname==='/department';
   const [menuOpen, setMenuOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -112,7 +114,7 @@ function App() {
 
   return (
     <>
-      {!loading && !isOfficerPage && (!user || location.pathname === '/login') && <header className="topbar">
+      {!loading && !isOfficerPage && !isDepartmentPage && (!user || location.pathname === '/login') && <header className="topbar">
         <div className="top-inner">
           <Brand />
 
@@ -149,6 +151,7 @@ function App() {
         <ErrorNote message={sessionError} />
 
         <Routes>
+          <Route path="/department" element={<DepartmentWorkspace/>}/>
           <Route path="/officer/*" element={
             officerLoading ? <main className="waiting" role="status">Opening officer workspace…</main> :
             officer ? <Officer account={officer} logout={logoutOfficer}/> :

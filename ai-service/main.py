@@ -1,6 +1,6 @@
 import hmac
 import os
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
@@ -153,3 +153,27 @@ def triage(data: TriageInput, authorization: str = Header(default="")):
         "department": recommend(data.text),
         "scores": similarity(data.text, data.candidates),
     }
+
+
+class EscalationInput(BaseModel):
+    priority: Literal["Normal", "High"]
+
+
+@app.post("/escalation-draft")
+async def escalation_draft(
+    data: EscalationInput, authorization: str = Header(default="")
+):
+    require_service_token(authorization)
+    message = await groq_completion(
+        description=f"Case priority: {data.priority}. No department update for at least 48 hours.",
+        instruction=(
+            "Draft a courteous internal follow-up from a grievance officer. "
+            "Request current progress, blockers and the next step. "
+            "Use only the supplied facts. Do not invent dates, penalties, or deadlines. "
+            "Return the message only, using at most 120 words."
+        ),
+        max_tokens=200,
+        temperature=0.2,
+        unavailable_message="AI escalation drafting is unavailable.",
+    )
+    return {"message": message}
