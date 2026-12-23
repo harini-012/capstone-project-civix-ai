@@ -23,6 +23,7 @@ function publicTask(item,task,viewer){
   return {id,title,department,status,departmentUpdates:departmentUpdates.map(({authorId,...update})=>({
     ...update,yours:authorId===String(viewer._id)
   })),returnReason,returnedAt:task.returnedAt,reviews:task.reviews,
+    questions:(task.questions??[]).filter(question=>question.department===department),
     evidence,caseReference:item.reference,caseTitle:item.title,caseStatus:item.status,
     priority:taskPriority(item),since:taskActivity(item,task).since,
     escalations:(task.escalations??[]).filter(row=>row.department===department)};
@@ -80,6 +81,24 @@ export function registerDepartmentPortal(app,db,cookie){
     const rows=await cases.find({'tasks.department':department},{projection:{reference:1,title:1,status:1,priority:1,createdAt:1,timeline:1,tasks:1}}).toArray();
     res.json(rows.flatMap(item=>item.tasks.filter(task=>task.department===department)
       .map(task=>publicTask(item,task,req.departmentOfficer))).sort(taskOrder));
+  });
+
+  app.post('/api/department/cases/:reference/tasks/:id/questions/:questionId',authorize,writeLimit,async(req,res)=>{
+    const {department,name}=req.departmentOfficer;
+    const reply=clean(req.body?.reply);
+    if(reply.length<8||reply.length>700)return fail(res,400,'Enter a reply of 8–700 characters.');
+    const item=await cases.findOne({reference:req.params.reference,status:'In Progress',
+      tasks:{$elemMatch:{id:req.params.id,department}}});
+    const task=item?.tasks.find(row=>row.id===req.params.id&&row.department===department);
+    const question=task?.questions?.find(row=>row.id===req.params.questionId&&row.department===department);
+    if(!question)return fail(res,404,'Information request not found for this department.');
+    if(question.reply)return fail(res,409,'This request has already been answered.');
+    const answer={...question,reply,repliedAt:new Date(),repliedBy:name};
+    const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},{
+      $set:{'tasks.$[task].questions.$[question]':answer},$inc:{revision:1}
+    },{arrayFilters:[{'task.id':task.id,'task.department':department},{'question.id':question.id}]});
+    if(!result.modifiedCount)return fail(res,409,'The case changed. Refresh and try again.');
+    res.json(answer);
   });
 
   app.post('/api/department/cases/:reference/tasks/:id/progress',authorize,writeLimit,async(req,res)=>{

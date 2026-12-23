@@ -1,3 +1,4 @@
+import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities,normalizePriority} from '../../../shared/priority.js';
 import {Activity,Priority,WorkDetails,WorkDialog} from '../CaseActivity';
 import React, {useEffect,useState} from 'react';
@@ -76,7 +77,7 @@ function Listing({type}){
   const [priority,setPriority]=useState('');
   const complaints=type==='complaints';
   return <><Heading title={complaints?'Incoming complaints':'Case list'}
-    subtitle={complaints?'Review new reports and link related complaints.':'Open a case to assign work or review progress.'}/>
+    subtitle={complaints?'Review new reports and link related complaints.':'Find linked complaints and review department work.'}/>
     <section className="card panel">
       <div className="officer-filters">
         <label>Search<input value={query} onChange={event=>setQuery(event.target.value)}
@@ -105,8 +106,8 @@ function Listing({type}){
           && [row.reference,row.title,row.location,date(row.createdAt)].join(' ').toLowerCase().includes(query.trim().toLowerCase());
         });
         if(!complaints)return filtered.length
-          ? <div className="title-card-list">{filtered.map(row=><Link className="card title-card" key={row.reference}
-            to={'/officer'+endpoint('cases',row.reference)}><span>{row.title}</span><Priority value={row.priority}/><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
+          ? <div className="title-card-list">{filtered.map(row=><Link className="card title-card case-list-row" key={row.reference}
+            to={'/officer'+endpoint('cases',row.reference)}><span><strong>{row.title}</strong><small>{row.reference} · {row.status}</small></span><Priority value={row.priority}/><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
           : <p>No matching cases.</p>;
         return filtered.length ? <div className="report-list">{filtered.map(row=><Link className="report-row" key={row.reference}
           to={'/officer'+endpoint(type,row.reference)}>
@@ -304,6 +305,7 @@ function Workspace(){
   const [busy,setBusy]=useState(false);
   const [showPriority,setShowPriority]=useState(false);
   const [taskPreview,setTaskPreview]=useState(null);
+  const [questionUpdates,setQuestionUpdates]=useState({});
   const result=useOfficerData(path,revision);
   async function act(suffix,data,message){
     setBusy(true);setError('');setNotice('');
@@ -323,6 +325,24 @@ function Workspace(){
       <Heading title={item.title} subtitle={item.reference} action={<Status value={item.status}/>}/>
       <ErrorNote message={error}/>
       {notice&&<p className="success" role="status">{notice}</p>}
+      <section className="card panel case-intake">
+        <h2>Original complaints</h2>
+        {!item.reports.length&&<p>No complaint records are available for this case.</p>}
+        {item.reports.map(report=><article className="intake-record" key={report.reference}>
+          <div className="panel-head"><h3>{report.title}</h3><Link className="btn outline"
+            to={'/officer'+endpoint('complaints',report.reference)}>Open complaint</Link></div>
+          <dl className="work-facts">
+            <div><dt>Reported by</dt><dd>{report.reporter?.name||'Reporter record unavailable'}</dd></div>
+            {report.reporter?.email&&<div><dt>Contact email</dt><dd>{report.reporter.email}</dd></div>}
+            <div><dt>Complaint reference</dt><dd>{report.reference}</dd></div>
+            {report.createdAt&&<div><dt>Submitted</dt><dd>{date(report.createdAt)}</dd></div>}
+            <div><dt>Reported location</dt><dd>{report.location||'Location unavailable'}</dd></div>
+          </dl>
+          <p className="preserve">{report.description}</p>
+          {report.hasPhoto&&<img className="intake-photo" loading="lazy" alt="Photo submitted with this complaint"
+            src={'/api/officer'+endpoint('complaints',report.reference)+'/photo'}/>}
+        </article>)}
+      </section>
       <section className="card panel case-summary">
         <div><h2>Case progress</h2><p>{verified} of {item.tasks.length} tasks verified</p></div>
         <div className="inline-actions"><Priority value={item.priority}/>
@@ -348,15 +368,13 @@ function Workspace(){
         {item.tasks.filter(row=>row.id===taskPreview).map(row=><WorkDialog key={row.id} title={row.title}
           subtitle={row.department+' · '+item.reference} onClose={()=>setTaskPreview(null)}>
           <div className="inline-actions"><Priority value={item.priority}/><Status value={row.status}/></div>
+          <DepartmentQuestions task={{...row,questions:questionUpdates[row.id]??row.questions}}
+            reference={item.reference} role="officer" open={item.status==='In Progress'}
+            onChange={questions=>setQuestionUpdates(previous=>({...previous,[row.id]:questions}))}/>
           <Activity task={row}/>
         </WorkDialog>)}
       </section>
       <section className="card panel">
-        <details><summary>Linked complaints ({item.reports.length})</summary><ul>
-          {item.reports.map(report=><li key={report.reference}>
-            <Link to={'/officer'+endpoint('complaints',report.reference)}>{report.title} · {report.reference}</Link>
-          </li>)}
-        </ul></details>
         <details><summary>Case timeline</summary><ol className="timeline">
           {item.timeline.map((entry,index)=><li key={index}><strong>{entry.label}</strong><small>{date(entry.at)}</small></li>)}
         </ol></details>
@@ -390,7 +408,6 @@ function TaskWorkspace({account}){
   const result=useOfficerData(path,revision);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
-  const [addTask,setAddTask]=useState(false);
   const [reassign,setReassign]=useState('');
   const [notice,setNotice]=useState('');
   async function act(suffix,data,message){
@@ -398,7 +415,6 @@ function TaskWorkspace({account}){
     try{
       await request(path+suffix,data);
       setRevision(value=>value+1);
-      if(suffix==='/tasks')setAddTask(false);
       if(suffix.endsWith('/reassign'))setReassign('');
       setNotice(message||'Case updated.');
     }
@@ -413,17 +429,15 @@ function TaskWorkspace({account}){
     <section className="card panel">
       <div className="panel-head">
         <h2>Departmental tasks ({item.tasks.length})</h2>
-        {item.status==='In Progress'&&item.tasks.length>0&&<button type="button" className="btn outline"
-          disabled={busy} aria-expanded={addTask} onClick={()=>setAddTask(value=>!value)}>
-          {addTask?'Cancel additional task':'+ Add another task'}
-        </button>}
+        {item.status==='In Progress'&&item.tasks.length>0&&<Link className="btn outline"
+          to="/officer/departments">Open departments</Link>}
       </div>
       {item.tasks.length===0&&<p>Assign the first task to start work on this case.</p>}
       {item.tasks.map(task=><article key={task.id} id={'task-'+task.id} className="officer-task">
         <div className="panel-head"><h3>{task.title}</h3><Status value={task.status}/></div>
         <p>{task.department}</p>
         {['Assigned','Returned','In Progress'].includes(task.status)&&<p>Waiting for the department to submit completion evidence.</p>}
-        {task.evidence&&<p><strong>{task.evidence.demo?'Sample evidence':'Completion evidence'}</strong> · {task.evidence.note}</p>}
+        {task.evidence&&!task.evidence.demo&&<p><strong>Completion evidence</strong> · {task.evidence.note}</p>}
         {task.status==='Returned'&&<p><strong>Reason for return</strong> · {task.returnReason}</p>}
         {task.lastReassignment&&<p className="officer-reassignment-note">
           <strong>Reassigned from {task.lastReassignment.from}</strong> · {task.lastReassignment.reason}
@@ -448,10 +462,10 @@ function TaskWorkspace({account}){
         {task.status==='Awaiting verification'&&task.evidence?.note?.trim()&&!task.evidence.demo&&<Link className="btn outline"
           to={'/officer/verification/'+encodeURIComponent(item.reference)+'/'+encodeURIComponent(task.id)}>Review submitted evidence</Link>}
       </article>)}
-      {item.status==='In Progress'&&(addTask||item.tasks.length===0)&&<form className="officer-next" onSubmit={event=>{
+      {item.status==='In Progress'&&item.tasks.length===0&&<form className="officer-next" onSubmit={event=>{
         event.preventDefault();act('/tasks',Object.fromEntries(new FormData(event.currentTarget)),'Task assigned.');
       }}>
-        <h3>{item.tasks.length?'Assign another task':'Assign the first task'}</h3>
+        <h3>Assign the first task</h3>
         <label>Task description<input name="title" minLength={3} maxLength={140} required defaultValue={item.tasks.length===0?state?.taskTitle||'':''}/></label>
         <label>Department<select name="department" defaultValue={suggested} required><option value="">Select a department</option>
           {account.departments.map(name=><option key={name}>{name}</option>)}</select></label>
@@ -506,7 +520,6 @@ function VerifyTask(){
       {item.status==='In Progress'&&task?.status==='Awaiting verification'&&task.evidence?.note?.trim()&&!task.evidence.demo?<section className="card panel evidence-review">
         <h2>Completion evidence</h2>
         <p><strong>Department</strong> · {task.department}</p>
-        {task.evidence?.demo&&<p className="auth-note">Sample evidence for demonstration</p>}
         <WorkDetails entry={task.evidence}/>
         <div className="inline-actions">
           <button type="button" className="btn primary" disabled={busy||!task.evidence?.note}

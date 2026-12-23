@@ -1,3 +1,4 @@
+import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities} from '../../../shared/priority.js';
 import {Activity,Priority,WorkDialog} from '../CaseActivity';
 import React,{useEffect,useState} from 'react';
@@ -40,6 +41,7 @@ function DepartmentTask({task,onUpdate}){
     <div className="panel-head"><div><h2>{task.title}</h2><small>{task.caseTitle} · {task.caseReference}</small></div>
       <div className="inline-actions"><Priority value={task.priority}/><Status value={replacesDemo?'Assigned':task.status}/></div>
     </div>
+    {task.questions?.some(question=>!question.reply)&&<p className="inactivity-alert">Grievance Officer requested more information</p>}
     {pending&&<p className="inactivity-alert">Follow-up requested by the Grievance Officer</p>}
     {task.returnReason&&<p className="inactivity-alert">Returned for correction by the Grievance Officer</p>}
     {notice&&<p className="success" role="status">{notice}</p>}
@@ -68,6 +70,8 @@ function DepartmentTask({task,onUpdate}){
         <ErrorNote message={error}/>
         <button type="submit" className="btn primary" disabled={busy}>{busy?'Saving…':action==='submit'?'Send for verification':'Post progress'}</button>
       </form>}
+      <DepartmentQuestions task={task} reference={task.caseReference} role="department" open={task.caseStatus==='In Progress'}
+        onChange={questions=>onUpdate({...task,questions})}/>
       <Activity task={task}/>
     </WorkDialog>}
   </article>;
