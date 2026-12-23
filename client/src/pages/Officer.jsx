@@ -25,9 +25,9 @@ function Content({result,children}){
 
 function Overview(){
   const result=useOfficerData('/dashboard');
-  return <><Heading title="Grievance dashboard" subtitle="Review incoming reports and track work awaiting verification."/>
+  return <><Heading title="Grievance dashboard" subtitle="Start with incoming complaints. Use Cases to track assigned work and Verification queue to review evidence."/>
     <Content result={result}>{data=><div className="metrics">
-      {[[data.newReports,'Unlinked reports','complaints'],[data.open,'Open cases','cases'],[data.waiting,'Tasks to verify','verification']]
+      {[[data.newReports,'New reports to review','complaints'],[data.open,'Open cases','cases'],[data.waiting,'Tasks to verify','verification']]
         .map(([value,label,path])=><Link key={path} className="card metric" to={'/officer/'+path}><span><strong>{value}</strong>{label}</span></Link>)}
     </div>}</Content>
   </>;
@@ -36,7 +36,7 @@ function Overview(){
 function Listing({type}){
   const result=useOfficerData('/'+type);
   const [query,setQuery]=useState('');
-  const [status,setStatus]=useState('');
+  const [status,setStatus]=useState(type==='complaints'?'Submitted':'');
   const complaints=type==='complaints';
   return <><Heading title={complaints?'Incoming complaints':'Case list'}
     subtitle={complaints?'Review new reports and link related complaints.':'Open a case to assign work or review progress.'}/>
@@ -45,16 +45,16 @@ function Listing({type}){
         <label>Search<input value={query} onChange={event=>setQuery(event.target.value)}
           placeholder={complaints?'Reference, title, location or date':'Case reference or title'}/></label>
         <label>Status<select value={status} onChange={event=>setStatus(event.target.value)}>
-          <option value="">All statuses</option>{(complaints?['Submitted','In Progress','Resolved']:['In Progress','Resolved']).map(value=><option key={value}>{value}</option>)}
+          <option value="">All statuses</option>{complaints&&<option value="review">Citizen review requests</option>}{(complaints?['Submitted','In Progress','Resolved']:['In Progress','Resolved']).map(value=><option key={value}>{value}</option>)}
         </select></label>
       </div>
       <Content result={result}>{rows=>{
-        const filtered=rows.filter(row=>(!status||row.status===status)
+        const filtered=rows.filter(row=>(!status||(status==='review'?row.needsReview:row.status===status))
           && [row.reference,row.title,row.location,date(row.createdAt)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
         return filtered.length ? <div className="report-list">{filtered.map(row=><Link className="report-row" key={row.reference}
           to={'/officer'+endpoint(type,row.reference)}>
           <div><strong>{row.title}</strong><small>{row.reference} · {row.location||date(row.createdAt)}</small></div>
-          <Status value={row.status}/>
+          <Status value={row.needsReview?'Review requested':row.status}/>
         </Link>)}</div> : <p>No matching records.</p>;
       }}</Content>
     </section>
@@ -68,6 +68,7 @@ function ComplaintReview({account}){
   const [suggestion,setSuggestion]=useState(null);
   const [choice,setChoice]=useState(null);
   const [mode,setMode]=useState('create');
+  const [targetCase,setTargetCase]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
   const navigate=useNavigate();
@@ -77,6 +78,11 @@ function ComplaintReview({account}){
     try {
       if(action==='suggest'){
         setSuggestion(await request(endpoint('complaints',ref)+'/suggest',{}));
+        return;
+      }
+      if(action==='follow'){
+        await request(endpoint('cases',fields.case)+'/follow-up',{complaint:ref,title:fields.title,department:fields.department});
+        navigate('/officer'+endpoint('cases',fields.case));
         return;
       }
       if(action==='create'){
@@ -110,13 +116,40 @@ function ComplaintReview({account}){
         </section>
 
         <section className="card panel">
-          <h2>2. Choose what happens next</h2>
+          <h2>2. Review and route</h2>
           <ErrorNote message={error}/>
           {existing ? <>
             <p>This report is linked to <strong>{existing}</strong>. Open the case to manage its tasks or review evidence.</p>
+            {report.needsReview&&<form onSubmit={event=>{
+              event.preventDefault();act('follow',{...Object.fromEntries(new FormData(event.currentTarget)),case:existing});
+            }}>
+              <h3>Citizen requested a review</h3>
+              <p className="preserve">{report.review.reason}</p>
+              <label>Department<select name="department" required defaultValue={recommended}>
+                <option value="">Select a department</option>
+                {account.departments.map(name=><option key={name}>{name}</option>)}
+              </select></label>
+              <label>Follow-up task<input name="title" minLength={3} maxLength={140} required/></label>
+              <button className="btn primary" disabled={Boolean(busy)}>Assign follow-up</button>
+            </form>}
             <Link className="btn primary" to={'/officer'+endpoint('cases',existing)}
               state={{department:recommended}}>Open case workspace</Link>
           </> : resolved ? <p>This complaint is already resolved.</p> : <>
+            <section className="officer-check">
+              <h3>Check for related reports</h3>
+              <p>Use suggestions to review the department or look for another report about the same incident.</p>
+              <button className="btn outline" type="button" disabled={Boolean(busy)}
+                onClick={()=>act('suggest')}>{busy==='suggest'?'Checking…':'Check suggestions'}</button>
+              {suggestion&&<div aria-live="polite">
+                <p><strong>Department</strong> · {recommended||'Choose a department manually.'}</p>
+                {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
+                  <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.reference} · {row.title}</Link>
+                  <small>{row.reason}</small>
+                  {row.caseReference&&available.data?.some(item=>item.reference===row.caseReference&&item.status==='In Progress')&&
+                    <button type="button" className="btn outline" disabled={Boolean(busy)} onClick={()=>{setMode('link');setTargetCase(row.caseReference);}}>Choose {row.caseReference}</button>}
+                </li>)}</ul>:<p>No matching reports in the recent sample.</p>}
+              </div>}
+            </section>
             <fieldset className="officer-choice">
               <legend>How should this complaint be handled?</legend>
               <label><input type="radio" name="case-mode" checked={mode==='create'}
@@ -133,7 +166,7 @@ function ComplaintReview({account}){
                   <option value="">Select a department</option>
                   {account.departments.map(name=><option key={name}>{name}</option>)}
                 </select></label>
-                {recommended&&<small>Suggested: {recommended} · {source==='ai'?'AI recommendation':'Based on issue type'}. Review before assigning.</small>}
+                {recommended&&<small>Suggested: {recommended} · {source==='ai'?'AI recommendation':source==='ml'?'Prototype ML suggestion':'Based on issue type'}. Review before assigning.</small>}
                 <label className="officer-task-input">First task<input name="title" minLength={3}
                   maxLength={140} required placeholder="Inspect and repair the streetlight"/></label>
                 <button className="btn primary" disabled={Boolean(busy)}>{busy==='create'?'Saving…':'Create case and assign task'}</button>
@@ -141,7 +174,7 @@ function ComplaintReview({account}){
               <form onSubmit={event=>{
                 event.preventDefault();act('link',Object.fromEntries(new FormData(event.currentTarget)));
               }}>
-                <label>Existing case<select name="case" required>
+                <label>Existing case<select name="case" required value={targetCase} onChange={event=>setTargetCase(event.target.value)}>
                   <option value="">Select an open case</option>
                   {(available.data||[]).filter(row=>row.status==='In Progress').map(row=>
                     <option key={row.reference} value={row.reference}>{row.reference} · {row.title}</option>)}
@@ -149,18 +182,7 @@ function ComplaintReview({account}){
                 <ErrorNote message={available.error}/>
                 <button className="btn primary" disabled={Boolean(busy)}>{busy==='link'?'Linking…':'Link complaint'}</button>
               </form>}
-            <details className="officer-check">
-              <summary>Check department and related reports</summary>
-              <p>Use suggestions to review the department or look for another report about the same incident.</p>
-              <button className="btn outline" type="button" disabled={Boolean(busy)}
-                onClick={()=>act('suggest')}>{busy==='suggest'?'Checking…':'Check suggestions'}</button>
-              {suggestion&&<div aria-live="polite">
-                <p><strong>Department</strong> · {recommended||'Choose a department manually.'}</p>
-                {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
-                  <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.reference} · {row.title}</Link>
-                </li>)}</ul>:<p>No matching reports in the recent sample.</p>}
-              </div>}
-            </details>
+
           </>}
         </section>
       </div>
@@ -225,7 +247,7 @@ function Workspace({account}){
         <strong>{entry.label}</strong><small>{date(entry.at)}</small>
       </li>)}</ol>
       {item.status==='In Progress'&&<div className="officer-next">
-        <p>Every assigned task must be verified before closing the case.</p>
+        <p>{item.tasks.filter(task=>task.status==='Verified').length} of {item.tasks.length} tasks verified. Verify all assigned tasks before closing the case.</p>
         <button className="btn primary" disabled={busy||!item.tasks.length||item.tasks.some(task=>task.status!=='Verified')} onClick={()=>act('/close',{})}>Close case</button>
       </div>}
     </section>

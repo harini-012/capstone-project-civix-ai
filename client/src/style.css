@@ -611,3 +611,11 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
 @media (max-width: 800px) {
   .officer-guided-grid { grid-template-columns: 1fr; }
 }
+/* Citizen service links and guided grievance review */
+.service-grid article { display: flex; flex-direction: column; align-items: flex-start; }
+.service-grid article p { flex: 1; }
+.service-action { margin-top: 12px; }
+.officer-check { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.officer-check ul { margin: 8px 0; padding-left: 20px; }
+.officer-check li { margin-bottom: 10px; }
+.officer-check li small { display: block; }

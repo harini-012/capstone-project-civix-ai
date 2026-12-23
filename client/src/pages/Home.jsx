@@ -28,7 +28,7 @@ export default function Home({ user }) {
           <h1 id="portal-title">Citizen grievance services</h1>
           <p>Report a problem in your neighbourhood, get a reference number and follow what happens next.</p>
           <div className="hero-actions">
-            <Link className="pill" to={user ? '/citizen/report' : '/register'}>Report an issue</Link>
+            <Link className="pill" to={user ? '/citizen/report' : '/login?next=report'}>Report an issue</Link>
             <Link className="pill ghost" to={user ? '/citizen/complaints' : '/login'}>Track my complaints</Link>
           </div>
           <a className="hero-browse" href="#services">Browse report categories →</a>
@@ -44,6 +44,10 @@ export default function Home({ user }) {
                 <Icon size={32} aria-hidden="true" />
                 <h3>{title}</h3>
                 <p>{text}</p>
+                <Link className="btn outline service-action"
+                  to={(user ? '/citizen/report?' : '/login?next=report&')+'category='+encodeURIComponent(title)}>
+                  Report a {title === 'Roads' ? 'road issue' : title === 'Water and drainage' ? 'water or drainage issue' : title === 'Sanitation' ? 'sanitation issue' : 'street lighting issue'}
+                </Link>
               </article>
             ))}
           </div>
@@ -71,7 +75,7 @@ export default function Home({ user }) {
               <h2>Seen a problem near you?</h2>
               <p>Tell the department once, keep your reference number and follow every step until it is fixed.</p>
             </div>
-            <Link className="pill" to={user ? '/citizen/report' : '/register'}>Report an issue</Link>
+            <Link className="pill" to={user ? '/citizen/report' : '/login?next=report'}>Report an issue</Link>
           </div>
         </div>
       </section>

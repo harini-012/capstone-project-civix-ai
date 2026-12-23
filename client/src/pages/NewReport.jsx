@@ -1,5 +1,5 @@
 import React, {useEffect,useState} from 'react';
-import {useNavigate} from 'react-router-dom';
+import {useNavigate,useSearchParams} from 'react-router-dom';
 import {Sparkles,MapPin,UploadCloud,ArrowRight} from 'lucide-react';
 import {api} from '../api';
 import {Heading,ErrorNote} from '../components';
@@ -10,6 +10,10 @@ function photoData(file){
   return new Promise((resolve,reject)=>{const reader=new FileReader(); reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('The photo could not be read.'));reader.readAsDataURL(file);});
 }
 function NewReport(){
+  const [params]=useSearchParams();
+  const category=params.get('category');
+  const examples={'Roads':'Pothole near the bus stop','Water and drainage':'Waterlogging near the school gate','Sanitation':'Uncollected waste on the main road','Street lighting':'Streetlight out near the park'};
+  const example=Object.hasOwn(examples,category)?examples[category]:null;
   const [description,setDescription]=useState('');
   const [draft,setDraft]=useState('');
   const [aiBusy,setAiBusy]=useState(false);
@@ -39,16 +43,17 @@ function NewReport(){
     catch(err){setError(err.message);}finally{setBusy(false);}
   }
   return <><Heading title="Report an issue" subtitle="Describe what happened and where. You’ll receive a tracking reference after submitting."/>
+    {example&&<p className="auth-note">Reporting category: {category}. Include the specific problem in your title.</p>}
     <form className="report-form" onSubmit={submit}>
       <div className="card panel">
         <h2>Issue details</h2>
-        <label>Report title<input name="title" required minLength={5} maxLength={100} placeholder="Waterlogging near a school entrance"/></label>
-        <label>Description<textarea required minLength={10} maxLength={1500} rows={6} value={description} onChange={e=>{setDescription(e.target.value);setDraft('');}} placeholder="Describe the issue, when you noticed it, and what is affected."/><small>{description.length} / 1,500</small></label>
+        <label>Report title<input name="title" required minLength={5} maxLength={100} placeholder={example||'Waterlogging near a school entrance'}/></label>
+        <label>Description<textarea required minLength={10} maxLength={1500} rows={4} readOnly={aiBusy} value={description} onChange={e=>{setDescription(e.target.value);setDraft('');}} placeholder="Describe the issue, when you noticed it, and what is affected."/><small>{description.length} / 1,500</small></label>
         <section className="assistant"><div><Sparkles size={20}/><h3>AI writing assistant</h3></div>
-          <p>Send the description to the writing assistant for an editable draft. Leave names, phone numbers and other private details out of the text.</p>
+          <p>Optional. Enter at least 10 characters to get a clearer draft. Leave out names, phone numbers, and private details. You can submit your own description at any time.</p>
           <button type="button" className="btn outline" disabled={busy||aiBusy||description.trim().length<10} onClick={assist}>{aiBusy?'Drafting…':'Suggest a clearer draft'}</button>
           <ErrorNote message={aiError}/>
-          {draft&&<div className="draft"><label>Suggested draft<textarea rows={4} value={draft} maxLength={1500} onChange={e=>setDraft(e.target.value)}/></label><div className="inline-actions"><button type="button" className="btn primary" onClick={()=>{setDescription(draft);setDraft('');}}>Use draft</button><button type="button" className="btn outline" onClick={()=>setDraft('')}>Keep original</button></div></div>}
+          {draft&&<div className="draft"><p><strong>Your original</strong></p><p className="preserve">{description}</p><label>Suggested draft<textarea rows={4} value={draft} maxLength={1500} onChange={e=>setDraft(e.target.value)}/></label><div className="inline-actions"><button type="button" className="btn primary" onClick={()=>{setDescription(draft);setDraft('');}}>Use draft</button><button type="button" className="btn outline" onClick={()=>setDraft('')}>Keep original</button></div></div>}
         </section>
       </div>
       <div className="card panel">

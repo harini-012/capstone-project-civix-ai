@@ -4,7 +4,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 
 app = FastAPI(title="CIVIX AI service")
@@ -139,3 +139,17 @@ async def officer_routing(
     )
 
     return {"department": department if department in DEPARTMENTS else None}
+
+class TriageInput(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1700)]
+    candidates: list[Annotated[str, StringConstraints(min_length=1, max_length=1700)]] = Field(default_factory=list, max_length=30)
+
+
+@app.post("/triage")
+def triage(data: TriageInput, authorization: str = Header(default="")):
+    require_service_token(authorization)
+    from triage import recommend, similarity
+    return {
+        "department": recommend(data.text),
+        "scores": similarity(data.text, data.candidates),
+    }

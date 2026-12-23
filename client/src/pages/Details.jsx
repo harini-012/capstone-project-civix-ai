@@ -14,8 +14,21 @@ function Details(){
   useEffect(()=>{
     let active=true;
     setReport(null);setError('');
-    api('/complaints/'+encodeURIComponent(reference)).then(row=>{if(active)setReport(row);}).catch(err=>{if(active)setError(err.message);});
-    return ()=>{active=false;};
+    let pending=false;
+    async function load(){
+      if(pending || document.hidden)return;
+      pending=true;
+      try{
+        const row=await api('/complaints/'+encodeURIComponent(reference));
+        if(active){setReport(row);setError('');}
+      }catch(err){
+        if(active)setError(err.message);
+      }finally{pending=false;}
+    }
+    load();
+    const timer=setInterval(load,15000);
+    document.addEventListener('visibilitychange',load);
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',load);};
   },[reference]);
   async function requestReview(event){
     event.preventDefault();setBusy(true);setReviewError('');
@@ -26,10 +39,11 @@ function Details(){
     <ErrorNote message={error}/>{!report&&!error&&<p role="status">Loading complaint…</p>}
     {report&&<><Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
       {location.state?.submitted&&<p className="success" role="status"><CheckCircle2 size={18}/> Complaint submitted. Your tracking reference is {report.reference}.</p>}
+      {report.caseReference&&<p className="auth-note">Shared case {report.caseReference}. Use your own complaint reference to track this report.</p>}
       <div className="detail-grid"><section className="card panel"><h2>Your report</h2><p className="preserve">{report.description}</p><p className="with-icon"><MapPin size={18}/>{report.location}</p>
       {report.pin&&<p>Location pin · {report.pin.lat}, {report.pin.lng}</p>}
       {report.hasPhoto&&<img className="evidence" src={'/api/complaints/'+encodeURIComponent(reference)+'/photo'} alt="Photo submitted with this complaint"/>}
-      {report.tasks?.length>0&&<div className="detail-tasks"><h2>Departmental actions</h2>{report.tasks.map(task=><div className="case-line" key={task.title}><div><strong>{task.title}</strong><small>{task.department}</small></div><Status value={task.status}/></div>)}</div>}</section>
+      {report.tasks?.length>0&&<div className="detail-tasks"><h2>Departmental actions</h2><p>The case stays open until all required work has been verified.</p>{report.tasks.map(task=><div className="case-line" key={task.title}><div><strong>{task.title}</strong><small>{task.department}</small></div><Status value={task.status}/></div>)}</div>}</section>
       <section className="card panel"><h2>Progress timeline</h2><ol className="timeline">{[...report.timeline].reverse().map((item,index)=><li key={index}><strong>{item.label}</strong><small>{date(item.at)}</small></li>)}</ol></section></div>
       {report.status==='Resolved'&&<section className="card panel review"><h2>Request a review</h2>{report.review?<p>Review requested on {date(report.review.at)}.</p>:<form onSubmit={requestReview}><label>What still needs attention?<textarea name="reason" minLength={10} maxLength={500} rows={3} required/></label><ErrorNote message={reviewError}/><button className="btn primary" disabled={busy}>{busy?'Sending…':'Send review request'}</button></form>}</section>}
     </>}

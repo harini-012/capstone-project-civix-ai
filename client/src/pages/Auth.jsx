@@ -22,9 +22,15 @@ function Auth({mode,onLogin,onOfficerLogin}) {
   const [saved,setSaved]=useState(false);
   const [copied,setCopied]=useState('');
 
-  function enter(user, destination='/citizen'){
+  const nextPage=params.get('next')==='report'
+    ? '/citizen/report?category='+encodeURIComponent(params.get('category')||'')
+    : '/citizen';
+
+  const accountLink=(register?'/login':'/register')+(params.has('next')?'?'+params.toString():'');
+
+  function enter(user, destination=nextPage){
     onLogin({name:user.name,email:user.email});
-    navigate(destination,{replace:true});
+    navigate(destination,{replace:true,state:destination==='/citizen/security'?{nextPage}:null});
   }
 
   async function submit(event){
@@ -69,7 +75,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
       <p>You’ll need your latest saved code if you forget your CIVIX AI password.</p>
       <div className="recovery-choice-actions">
         <button type="button" className="btn primary wide" onClick={()=>enter(signedInAccount)}>
-          Yes, continue to dashboard <ArrowRight size={17} aria-hidden="true"/>
+          {nextPage==='/citizen'?'Yes, continue to dashboard':'Yes, continue to report'} <ArrowRight size={17} aria-hidden="true"/>
         </button>
         <button type="button" className="btn outline wide" onClick={()=>enter(signedInAccount,'/citizen/security')}>
           No, open Account security
@@ -91,7 +97,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
     </div>
     <p role="status">{copied}</p>
     <label className="confirm"><input type="checkbox" checked={saved} onChange={e=>setSaved(e.target.checked)}/> I have saved this code</label>
-    <button type="button" className="btn primary wide" disabled={!saved} onClick={()=>enter({name:account.name,email:account.email})}>Continue to dashboard <ArrowRight size={17}/></button>
+    <button type="button" className="btn primary wide" disabled={!saved} onClick={()=>enter({name:account.name,email:account.email})}>{nextPage==='/citizen'?'Continue to dashboard':'Continue to report'} <ArrowRight size={17}/></button>
   </div></main>;
 
   return <main className="auth-wrap"><div className="card auth">
@@ -101,7 +107,10 @@ function Auth({mode,onLogin,onOfficerLogin}) {
     {!register&&<label className="auth-role">Account role
       <select value={officer?'officer':'citizen'} disabled={busy} onChange={event=>{
         setError('');
-        setParams(event.target.value==='officer'?{role:'officer'}:{},{replace:true});
+        const next=new URLSearchParams(params);
+        if(event.target.value==='officer')next.set('role','officer');
+        else next.delete('role');
+        setParams(next,{replace:true});
       }}>
         <option value="citizen">Citizen</option>
         <option value="officer">Public Grievance Officer</option>
@@ -119,7 +128,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
           <Link className="btn outline wide" to="/forgot-password">Forgot password?</Link>
           <p>Use your saved recovery code to set a new CIVIX AI password.</p>
         </div>}
-    {!officer&&<p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={register?'/login':'/register'}>{register?'Sign in':'Create an account'}</Link></p>}
+    {!officer&&<p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={accountLink}>{register?'Sign in':'Create an account'}</Link></p>}
   </div></main>;
 }
 

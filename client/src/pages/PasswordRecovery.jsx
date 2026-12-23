@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,useLocation} from 'react-router-dom';
 import {Eye, EyeOff, ShieldCheck} from 'lucide-react';
 import {api} from '../api';
 import {ErrorNote, Heading} from '../components';
@@ -21,6 +21,8 @@ export function PasswordField({label = 'Password', name = 'password', newPasswor
 }
 
 export function AccountSecurity() {
+  const {state}=useLocation();
+  const reportPath=typeof state?.nextPage==='string' && state.nextPage.startsWith('/citizen/report?')?state.nextPage:null;
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,6 +57,7 @@ export function AccountSecurity() {
         {code && <div className="recovery-code" role="status">
           <p>Your new code is below. Save it now. Your old code no longer works.</p>
           <code>{code}</code>
+          {reportPath&&<Link className="btn outline" to={reportPath}>Continue to report</Link>}
           <Link className="btn outline recovery-next" to="/citizen">Continue to dashboard</Link>
         </div>}
       </section>

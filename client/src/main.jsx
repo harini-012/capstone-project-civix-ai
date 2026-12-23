@@ -222,7 +222,7 @@ function App() {
 
           <Route
             path="/citizen/notifications"
-            element={protectedPage(<Notifications />)}
+            element={protectedPage(user && <Notifications user={user} />)}
           />
 
           <Route

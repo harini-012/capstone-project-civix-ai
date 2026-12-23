@@ -89,16 +89,16 @@ export async function installOfficer(app, db, cookie) {
   app.get('/api/officer/complaints',officer,async(_req,res)=>{
     const rows=await complaints.find({}, {projection:summary}).sort({createdAt:-1}).limit(200).toArray();
     const linked=await cases.find({complaints:{$in:rows.map(row=>row.reference)}},
-      {projection:{reference:1,complaints:1,status:1}}).toArray();
+      {projection:{reference:1,complaints:1,status:1,reviewedComplaints:1}}).toArray();
     const membership=new Map(linked.flatMap(item=>item.complaints.map(ref=>[ref,item])));
     res.json(rows.map(row=>({...row,caseReference:membership.get(row.reference)?.reference,
-      status:membership.get(row.reference)?.status??row.status})));
+      status:membership.get(row.reference)?.status??row.status,needsReview:Boolean(row.review&&!membership.get(row.reference)?.reviewedComplaints?.includes(row.reference))})));
   });
   app.get('/api/officer/complaints/:ref',officer,async(req,res)=>{
     const report=await complaints.findOne({reference:req.params.ref},{projection:{owner:0,'photo.data':0}});
     if(!report)return error(res,404,'Complaint not found.');
-    const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1,status:1}});
-    res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,suggestedDepartment:ruleDepartment(report.title||'')||ruleDepartment(report.description||''),hasPhoto:Boolean(report.photo)});
+    const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1,status:1,reviewedComplaints:1}});
+    res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,suggestedDepartment:ruleDepartment(report.title||'')||ruleDepartment(report.description||''),hasPhoto:Boolean(report.photo),needsReview:Boolean(report.review&&!linked?.reviewedComplaints?.includes(report.reference))});
   });
   app.get('/api/officer/complaints/:ref/photo',officer,async(req,res)=>{
     const report=await complaints.findOne({reference:req.params.ref},{projection:{photo:1}});
@@ -112,35 +112,48 @@ export async function installOfficer(app, db, cookie) {
       reference:{$ne:report.reference},
       createdAt:{$gte:new Date(+new Date(report.createdAt)-7*86400_000),$lte:new Date(+new Date(report.createdAt)+7*86400_000)}
     },{projection:{reference:1,title:1,location:1,description:1}}).sort({createdAt:-1}).limit(60).toArray();
-    const words=text=>new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
-    const query=words(report.title+' '+report.description+' '+report.location);
-    const candidates=recent.map(item=>{
-      const terms=words(item.title+' '+item.description+' '+item.location);
-      const overlap=[...terms].filter(word=>query.has(word)).length;
-      return {reference:item.reference,title:item.title,location:item.location,score:overlap/Math.max(1,query.size+terms.size-overlap)};
-    }).filter(item=>item.score>=.15).sort((a,b)=>b.score-a.score).slice(0,5);
+    const text=item=>[item.title,item.description].filter(Boolean).join(' ').slice(0,1650);
+    const batch=recent.slice(0,30);
+    const words=value=>new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
+    const locationKey=value=>clean(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+    const baseWords=words(text(report));
     let department=ruleDepartment(report.title||'');
     let source=department?'rule':null;
+    let scores=null;
     const {AI_SERVICE_URL,AI_SERVICE_TOKEN}=process.env;
-    if(!department && AI_SERVICE_URL && AI_SERVICE_TOKEN){
+    if(AI_SERVICE_URL && AI_SERVICE_TOKEN){
       try {
-        const response=await fetch(new URL('/officer-routing',AI_SERVICE_URL),{
-          method:'POST',signal:AbortSignal.timeout(25_000),
+        const response=await fetch(new URL('/triage',AI_SERVICE_URL),{
+          method:'POST',signal:AbortSignal.timeout(9000),
           headers:{'Content-Type':'application/json',Authorization:'Bearer '+AI_SERVICE_TOKEN},
-          body:JSON.stringify({description:report.title+'\n'+report.description})
+          body:JSON.stringify({text:text(report),candidates:batch.map(text)})
         });
         if(response.ok){
           const result=await response.json();
-          if(departments.includes(result.department)){ department=result.department; source='ai'; }
-        } else {
-          console.warn('Officer routing upstream status:',response.status);
-        }
-      } catch (err) { console.warn('Officer routing request failed:',err.name); }
+          if(!department && departments.includes(result.department)){department=result.department;source='ml';}
+          if(Array.isArray(result.scores)&&result.scores.length===batch.length&&
+            result.scores.every(score=>Number.isFinite(score)&&score>=0&&score<=1.000001)){
+            scores=result.scores;
+          }
+        }else console.warn('Officer triage upstream status:',response.status);
+      }catch(err){console.warn('Officer triage request failed:',err.name);}
     }
     if(!department){
       department=ruleDepartment(report.description||'');
       if(department)source='rule';
     }
+    const openCases=await cases.find({status:'In Progress',complaints:{$in:batch.map(item=>item.reference)}},
+      {projection:{reference:1,complaints:1}}).toArray();
+    const caseByReport=new Map(openCases.flatMap(item=>item.complaints.map(ref=>[ref,item.reference])));
+    const candidates=batch.map((item,index)=>{
+      const terms=words(text(item));
+      const overlap=[...terms].filter(word=>baseWords.has(word)).length;
+      const similarity=scores?.[index]??(overlap/Math.max(1,baseWords.size+terms.size-overlap));
+      const sameLocation=locationKey(report.location) && locationKey(report.location)===locationKey(item.location);
+      return {reference:item.reference,title:item.title,location:item.location,
+        caseReference:caseByReport.get(item.reference),reason:sameLocation?'Same location and similar text':'Similar text within the recent date window',
+        score:similarity+(sameLocation?.16:0),valid:similarity>=(sameLocation?.20:.40)};
+    }).filter(item=>item.valid).sort((a,b)=>b.score-a.score).slice(0,5);
     res.json({department,source,candidates});
   });
   app.get('/api/officer/cases',officer,async(_req,res)=>{
@@ -233,6 +246,23 @@ export async function installOfficer(app, db, cookie) {
       {$set:{tasks},$push:{timeline:event(task.title+' — '+status)},$inc:{revision:1}});
     if(!result.modifiedCount)return error(res,409,'Another officer updated this case. Refresh and retry.');
     res.json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/follow-up',officer,async(req,res)=>{
+    const complaint=clean(req.body?.complaint);
+    const department=clean(req.body?.department);
+    const title=clean(req.body?.title);
+    if(!departments.includes(department)||title.length<3||title.length>140){
+      return error(res,400,'Select a department and enter a follow-up task.');
+    }
+    const report=await complaints.findOne({reference:complaint,'review.at':{$exists:true}},{projection:{reference:1}});
+    if(!report)return error(res,404,'Review request not found.');
+    const task={id:randomBytes(10).toString('hex'),title,department,status:'Assigned'};
+    const result=await cases.updateOne({reference:req.params.ref,complaints:complaint,
+      reviewedComplaints:{$ne:complaint},'tasks.39':{$exists:false}},
+      {$set:{status:'In Progress'},$unset:{closedAt:''},$addToSet:{reviewedComplaints:complaint},
+        $push:{tasks:task,timeline:event('Review request accepted; follow-up assigned to '+department)},$inc:{revision:1}});
+    if(!result.modifiedCount)return error(res,409,'The request is already handled or this case cannot accept another task.');
+    res.status(201).json({ok:true});
   });
   app.post('/api/officer/cases/:ref/close',officer,async(req,res)=>{
     const result=await cases.updateOne({
