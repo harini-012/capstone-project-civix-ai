@@ -70,13 +70,14 @@ function Overview(){
 }
 
 function Listing({type}){
-  const result=useOfficerData('/'+type);
+  const internal=type==='internal';
+  const result=useOfficerData(internal?'/complaints?scope=internal':'/'+type);
   const [query,setQuery]=useState('');
   const [params,setParams]=useSearchParams();
-  const status=params.get('status')??(type==='complaints'?'Submitted':'');
+  const status=params.get('status')??(type!=='cases'?'Submitted':'');
   const [priority,setPriority]=useState('');
-  const complaints=type==='complaints';
-  return <><Heading title={complaints?'Incoming complaints':'Case list'}
+  const complaints=type!=='cases';
+  return <><Heading title={internal?'Unresolved internal issues':complaints?'Incoming complaints':'Case list'}
     subtitle={complaints?'Review new reports and link related complaints.':'Find linked complaints and review department work.'}/>
     <section className="card panel">
       <div className="officer-filters">
@@ -110,7 +111,7 @@ function Listing({type}){
             to={'/officer'+endpoint('cases',row.reference)}><span><strong>{row.title}</strong><small>{row.reference} · {row.status}</small></span><Priority value={row.priority}/><ChevronRight size={18} aria-hidden="true"/></Link>)}</div>
           : <p>No matching cases.</p>;
         return filtered.length ? <div className="report-list">{filtered.map(row=><Link className="report-row" key={row.reference}
-          to={'/officer'+endpoint(type,row.reference)}>
+          to={'/officer'+endpoint(complaints?'complaints':type,row.reference)}>
           <div><strong>{row.title}</strong><small>{row.reference} · {row.location||date(row.createdAt)}</small></div>
           <div className="officer-row-status">
             <Status value={row.needsReview?'Review requested':
@@ -128,7 +129,6 @@ function ComplaintReview({account}){
   const [reportRevision,setReportRevision]=useState(0);
   const result=useOfficerData(endpoint('complaints',ref),reportRevision);
   const [asking,setAsking]=useState(false);
-  const available=useOfficerData('/cases');
   const [suggestion,setSuggestion]=useState(null);
   const [suggestionLoading,setSuggestionLoading]=useState(true);
   const [suggestionUnavailable,setSuggestionUnavailable]=useState(false);
@@ -144,7 +144,7 @@ function ComplaintReview({account}){
   useEffect(()=>{
     const report=result.data;
     if(!report||report.caseReference||report.status==='Resolved'||report.clarifications?.at(-1)?.status==='Waiting')return;
-    setSuggestionLoading(true);setSuggestionUnavailable(false);
+    setSuggestion(null);setTargetCase(null);setSuggestionLoading(true);setSuggestionUnavailable(false);
     let active=true;
     request(endpoint('complaints',ref)+'/suggest',{})
       .then(data=>{if(active)setSuggestion(data);})
@@ -181,7 +181,9 @@ function ComplaintReview({account}){
     const entry=suggestion?.candidates?.find(row=>row.caseReference===suggestion.suggestedCase&&row.possibleSameIncident);
     const suggestedCase=entry?.caseReference||'';
     const selectedMode=mode??(suggestedCase?'link':'create');
+    const matches=[...new Map((suggestion?.candidates??[]).filter(row=>row.possibleSameIncident).map(row=>[row.caseReference,row])).values()];
     const selectedCase=targetCase??suggestedCase;
+    const eligibleLink=!suggestionLoading&&matches.some(row=>row.caseReference===selectedCase);
     const title=taskTitle??suggestion?.taskTitle??'Inspect and address the reported issue';
     const existing=report.caseReference;
     const clarifications=report.clarifications||[];
@@ -189,19 +191,32 @@ function ComplaintReview({account}){
     const unlocked=editing||(!suggestionLoading&&!recommended&&!suggestedCase);
     const departmentOptions=account.departments.map(name=><option key={name}>{name}</option>);
     return <>
-      <Link className="back" to="/officer/complaints">← Incoming complaints</Link>
+      <Link className="back" to={report.scope==='internal'?'/officer/internal':'/officer/complaints'}>← {report.scope==='internal'?'Unresolved internal issues':'Incoming complaints'}</Link>
       <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
       <div className="officer-guided-grid">
         <section className="card panel">
           <h2>Complaint details</h2>
           <p className="preserve">{report.description.replace(/\*\*([^*]+)\*\*/g,'$1')}</p>
           <p><strong>Location</strong> · {report.location}</p>
+          {report.internal&&<section className="auth-note">
+            <h3>Prior internal report</h3>
+            <dl className="work-facts">
+              <div><dt>Organisation</dt><dd>{report.internal.organisation}</dd></div>
+              <div><dt>Reported to</dt><dd>{report.internal.channel}</dd></div>
+              <div><dt>Reported on</dt><dd>{report.internal.reportedOn}</dd></div>
+              <div><dt>Internal reference</dt><dd>{report.internal.reference||'Not supplied'}</dd></div>
+            </dl>
+            <p><strong>Internal outcome:</strong> {report.internal.response||'No response reported'}</p>
+            <p><strong>Still unresolved:</strong> {report.internal.remaining}</p>
+          </section>}
           {report.hasPhoto&&<details className="officer-photo">
             <summary>View submitted photo</summary>
             <img className="evidence" src={'/api/officer'+endpoint('complaints',ref)+'/photo'} alt="Photo supplied with complaint"/>
           </details>}
           {clarifications.length>0&&<section className="clarification-panel">
-            <h3>Clarification history</h3>
+            <div className="panel-head"><h3>Clarification history</h3>
+              {waiting&&<button type="button" className="btn outline" onClick={()=>setReportRevision(value=>value+1)}>Check for reply</button>}
+            </div>
             <ClarificationHistory items={clarifications}/>
           </section>}
         </section>
@@ -224,7 +239,7 @@ function ComplaintReview({account}){
             <Link className="btn primary" to={'/officer'+endpoint('cases',existing)} state={{department:recommended}}>Open case</Link>
           </> : report.status==='Resolved' ? <p>This complaint is already resolved.</p> : waiting ? <>
             <p className="auth-note">Waiting for the citizen to answer your question. Review their reply before assigning the work.</p>
-            <button type="button" className="btn outline" onClick={()=>setReportRevision(value=>value+1)}>Check for reply</button>
+
           </> : <>
             {clarifications.length<10&&<div className="clarification-panel">
               <button type="button" className="btn outline" disabled={Boolean(busy)} aria-expanded={asking}
@@ -237,6 +252,7 @@ function ComplaintReview({account}){
                 <button className="btn primary" disabled={Boolean(busy)}>Send question</button>
               </form>}
             </div>}
+            {!asking&&<div className="officer-routing">
             {suggestionLoading&&!editing&&<p role="status">Checking the department and related reports…</p>}
             {suggestionUnavailable&&<p className="auth-note">The suggestion service is unavailable. You can review the proposal or choose the next action.</p>}
             {(!suggestionLoading||editing)&&<>
@@ -248,7 +264,7 @@ function ComplaintReview({account}){
                   {source&&<small>{source==='ml'?'ML suggestion':'Issue-type rule'} · Officer confirmation required</small>}
                 </div>
                 <div className="inline-actions officer-confirm">
-                  <button type="button" className="btn primary" disabled={Boolean(busy)} onClick={()=>
+                  <button type="button" className="btn primary" disabled={Boolean(busy)||(suggestedCase&&!eligibleLink)} onClick={()=>
                     suggestedCase?act('link',{case:suggestedCase}):act('create',{department,title})}>
                     {busy?'Saving…':suggestedCase?'Confirm and link':'Create case and open Task Assignment'}
                   </button>
@@ -257,6 +273,7 @@ function ComplaintReview({account}){
               </>}
               {unlocked&&<form className="officer-edit" onSubmit={event=>{
                 event.preventDefault();
+                if(selectedMode==='link'&&!eligibleLink)return;
                 act(selectedMode,selectedMode==='link'?{case:selectedCase}:{department,title});
               }}>
                 {!recommended&&!suggestedCase&&<p>Choose a department or an existing case after reviewing this report.</p>}
@@ -269,26 +286,25 @@ function ComplaintReview({account}){
                   </select></label>
                   <label>Suggested task text<input required minLength={3} maxLength={140} value={title}
                     onChange={event=>setTaskTitle(event.target.value)}/></label>
-                </>:<label>Open case<select required value={selectedCase} onChange={event=>setTargetCase(event.target.value)}>
-                  <option value="">Select a case</option>
-                  {(available.data||[]).filter(row=>row.status==='In Progress').map(row=>
-                    <option key={row.reference} value={row.reference}>{row.reference} · {row.title}</option>)}
-                </select></label>}
-                <ErrorNote message={selectedMode==='link'?available.error:''}/>
-                <button className="btn primary" disabled={Boolean(busy)}>{busy?'Saving…':selectedMode==='link'?'Confirm and link':'Create case and open Task Assignment'}</button>
+                </>:matches.length?<label>Suggested matching case<select required value={selectedCase} onChange={event=>setTargetCase(event.target.value)}>
+                  <option value="">Select a matching case</option>
+                  {matches.map(row=><option key={row.caseReference} value={row.caseReference}>{row.caseReference} · {row.title}</option>)}
+                </select></label>:<p className="auth-note">{suggestionLoading?'Checking for matching cases…':'No matching open cases found. Choose Create a case to continue.'}</p>}
+                <button className="btn primary" disabled={Boolean(busy)||(selectedMode==='link'&&!eligibleLink)}>{busy?'Saving…':selectedMode==='link'?'Confirm and link':'Create case and open Task Assignment'}</button>
               </form>}
               {suggestion&&<details className="officer-related">
                 <summary>Related reports ({suggestion.candidates.length})</summary>
                 {suggestion.candidates.length?<ul>{suggestion.candidates.map(row=><li key={row.reference}>
                   <Link to={'/officer'+endpoint('complaints',row.reference)}>{row.title} · {row.reference}</Link>
                   <small>{row.location} · {row.reason}</small>
-                  {row.caseReference&&<button type="button" className="btn outline" disabled={Boolean(busy)}
+                  {row.possibleSameIncident&&<button type="button" className="btn outline" disabled={Boolean(busy)}
                     onClick={()=>{setMode('link');setTargetCase(row.caseReference);setEditing(true);}}>
                     Review link to {row.caseReference}
                   </button>}
                 </li>)}</ul>:<p>No related reports were found in the recent search.</p>}
               </details>}
             </>}
+            </div>}
           </>}
         </section>
       </div>
@@ -364,7 +380,9 @@ function Workspace(){
           <button type="button" className="work-tile" data-priority={normalizePriority(item.priority)} key={row.id} onClick={()=>setTaskPreview(row.id)}>
             <Status value={row.status}/><strong>{row.title}</strong><small>{row.department}</small>
             <span>View activity <ChevronRight size={16}/></span>
-          </button>)}</div>:<p>No department work has been assigned yet.</p>}
+          </button>)}</div>:<div className="auth-note"><strong>Department not assigned</strong><p>No department work has been created for this case.</p>
+          {item.status==='In Progress'&&<Link className="btn outline" to={'/officer/tasks/'+encodeURIComponent(item.reference)}>Assign department</Link>}
+        </div>}
         {item.tasks.filter(row=>row.id===taskPreview).map(row=><WorkDialog key={row.id} title={row.title}
           subtitle={row.department+' · '+item.reference} onClose={()=>setTaskPreview(null)}>
           <div className="inline-actions"><Priority value={item.priority}/><Status value={row.status}/></div>
@@ -409,6 +427,7 @@ function TaskWorkspace({account}){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [reassign,setReassign]=useState('');
+  const [correct,setCorrect]=useState('');
   const [notice,setNotice]=useState('');
   async function act(suffix,data,message){
     setBusy(true);setError('');setNotice('');
@@ -416,6 +435,7 @@ function TaskWorkspace({account}){
       await request(path+suffix,data);
       setRevision(value=>value+1);
       if(suffix.endsWith('/reassign'))setReassign('');
+      if(suffix.endsWith('/title'))setCorrect('');
       setNotice(message||'Case updated.');
     }
     catch(err){setError(err.message);}
@@ -437,6 +457,18 @@ function TaskWorkspace({account}){
         <div className="panel-head"><h3>{task.title}</h3><Status value={task.status}/></div>
         <p>{task.department}</p>
         {['Assigned','Returned','In Progress'].includes(task.status)&&<p>Waiting for the department to submit completion evidence.</p>}
+        {item.status==='In Progress'&&task.status==='Assigned'&&!task.departmentUpdates?.length&&!task.evidence&&<>
+          <button type="button" className="btn outline" onClick={()=>setCorrect(correct===task.id?'':task.id)}>
+            {correct===task.id?'Cancel correction':'Correct task description'}
+          </button>
+          {correct===task.id&&<form onSubmit={event=>{
+            event.preventDefault();
+            act('/tasks/'+encodeURIComponent(task.id)+'/title',Object.fromEntries(new FormData(event.currentTarget)),'Task description corrected.');
+          }}>
+            <label>Task description<input name="title" defaultValue={task.title} minLength={3} maxLength={140} required/></label>
+            <button className="btn primary" disabled={busy}>Save correction</button>
+          </form>}
+        </>}
         {task.evidence&&!task.evidence.demo&&<p><strong>Completion evidence</strong> · {task.evidence.note}</p>}
         {task.status==='Returned'&&<p><strong>Reason for return</strong> · {task.returnReason}</p>}
         {task.lastReassignment&&<p className="officer-reassignment-note">
@@ -541,6 +573,7 @@ function VerifyTask(){
 const officerNavigation=[
   ['/officer','Overview',LayoutDashboard],
   ['/officer/complaints','Incoming complaints',ClipboardList],
+  ['/officer/internal','Internal issues',ClipboardList],
   ['/officer/cases','Cases',FolderOpen],
   ['/officer/tasks','Task Assignment',FilePlus2],
   ['/officer/departments','Departments',Building2],
@@ -560,6 +593,7 @@ export default function Officer({account,logout}){
       <ErrorNote message={error}/>
       <Routes>
         <Route index element={<Overview/>}/>
+        <Route path="internal" element={<Listing key="internal" type="internal"/>}/>
         <Route path="complaints" element={<Listing key="complaints" type="complaints"/>}/>
         <Route path="complaints/:ref" element={<KeyedReview account={account}/>}/>
         <Route path="cases" element={<Listing key="cases" type="cases"/>}/>

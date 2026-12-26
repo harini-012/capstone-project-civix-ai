@@ -88,27 +88,25 @@ export async function installOfficer(app, db, cookie) {
     name:req.officer.name,departments
   }));
   app.get('/api/officer/dashboard',officer,async(_req,res)=>{
-    const [total,linked,open,waiting,clarificationCounts]=await Promise.all([
-      complaints.countDocuments({status:'Submitted'}),
-      cases.aggregate([{$project:{number:{$size:'$complaints'}}},{$group:{_id:null,total:{$sum:'$number'}}}]).toArray(),
+    const [open,waiting,counts]=await Promise.all([
       cases.countDocuments({status:'In Progress'}),
       cases.find({status:'In Progress','tasks.status':'Awaiting verification'},
         {projection:{tasks:1}}).toArray(),
       complaints.aggregate([
-        {$match:{status:'Submitted','clarifications.0':{$exists:true}}},
+        {$match:{status:'Submitted',scope:{$ne:'internal'}}},
         {$lookup:{from:'cases',localField:'reference',foreignField:'complaints',as:'linkedCase'}},
         {$match:{'linkedCase.0':{$exists:false}}},
         {$project:{latest:{$arrayElemAt:['$clarifications',-1]}}},
-        {$group:{_id:'$latest.status',total:{$sum:1}}}
+        {$group:{_id:{$ifNull:['$latest.status','New']},total:{$sum:1}}}
       ]).toArray()
     ]);
-    const clarification=Object.fromEntries(clarificationCounts.map(row=>[row._id,row.total]));
-    res.json({newReports:Math.max(0,total-(linked[0]?.total??0)-
-      (clarification.Waiting??0)-(clarification.Replied??0)),open,waiting:waiting.reduce((total,item)=>total+item.tasks.filter(readyForVerification).length,0),
-      clarificationWaiting:clarification.Waiting??0,clarificationReplied:clarification.Replied??0});
+    const totals=Object.fromEntries(counts.map(row=>[row._id,row.total]));
+    res.json({newReports:totals.New??0,open,
+      waiting:waiting.reduce((total,item)=>total+item.tasks.filter(readyForVerification).length,0),
+      clarificationWaiting:totals.Waiting??0,clarificationReplied:totals.Replied??0});
   });
   app.get('/api/officer/complaints',officer,async(_req,res)=>{
-    const rows=await complaints.find({}, {projection:summary}).sort({createdAt:-1}).limit(200).toArray();
+    const rows=await complaints.find(_req.query.scope==='internal'?{scope:'internal'}:{scope:{$ne:'internal'}}, {projection:summary}).sort({createdAt:-1}).limit(200).toArray();
     const linked=await cases.find({complaints:{$in:rows.map(row=>row.reference)}},
       {projection:{reference:1,complaints:1,status:1,reviewedComplaints:1}}).toArray();
     const membership=new Map(linked.flatMap(item=>item.complaints.map(ref=>[ref,item])));
@@ -146,13 +144,12 @@ export async function installOfficer(app, db, cookie) {
     if(!report?.photo)return error(res,404,'Photo not found.');
     res.type(report.photo.type).send(Buffer.from(report.photo.data.buffer));
   });
-  app.post('/api/officer/complaints/:ref/suggest',officer,limit,async(req,res)=>{
-    const report=await complaints.findOne({reference:req.params.ref},{projection:summary});
-    if(!report)return error(res,404,'Complaint not found.');
+  async function suggestReport(report){
     const recent=await complaints.find({
       reference:{$ne:report.reference},
+      scope:report.scope==='internal'?'internal':{$ne:'internal'},
       createdAt:{$gte:new Date(+new Date(report.createdAt)-7*86400_000),$lte:new Date(+new Date(report.createdAt)+7*86400_000)}
-    },{projection:{reference:1,title:1,location:1,description:1}}).sort({createdAt:-1}).limit(60).toArray();
+    },{projection:{reference:1,title:1,location:1,description:1,internal:1}}).sort({createdAt:-1}).limit(60).toArray();
     const text=item=>normalizeIssue([item.title,item.description].filter(Boolean).join(' ')).slice(0,1650);
     const batch=recent.slice(0,30);
     const words=value=>new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);
@@ -196,7 +193,8 @@ export async function installOfficer(app, db, cookie) {
       const sameType=Boolean(kind&&kind===(issueType(item.title)||issueType(item.description)));
       const locationIsSpecific=/\b(?:street|road|lane|avenue|gate|entrance|junction|bridge|stop)\b|\d/.test(location);
       const caseReference=caseByReport.get(item.reference);
-      const possibleSameIncident=Boolean(caseReference&&sameLocation&&locationIsSpecific&&(sameType||similarity>=.40));
+      const possibleSameIncident=Boolean(caseReference&&sameLocation&&locationIsSpecific&&(kind?sameType:similarity>=.55)&&
+        (report.scope!=='internal'||locationKey(report.internal?.organisation)===locationKey(item.internal?.organisation)));
       const reason=possibleSameIncident?'Same specific location and related issue':
         sameType?'Same issue type. Check the location before linking':
         sameLocation?'Same location and similar text':'Similar wording. Check the location before linking';
@@ -208,7 +206,12 @@ export async function installOfficer(app, db, cookie) {
     const taskTitle={drainage:'Inspect the affected location and clear any blocked drainage',
       lighting:'Inspect and restore the affected streetlight',road:'Inspect and address the reported road issue',
       sanitation:'Inspect the location and arrange waste removal'}[kind]||'Inspect and address the reported issue';
-    res.json({department,source,candidates,suggestedCase,taskTitle});
+    return {department,source,candidates,suggestedCase,taskTitle};
+  }
+  app.post('/api/officer/complaints/:ref/suggest',officer,limit,async(req,res)=>{
+    const report=await complaints.findOne({reference:req.params.ref},{projection:summary});
+    if(!report)return error(res,404,'Complaint not found.');
+    res.json(await suggestReport(report));
   });
   app.get('/api/officer/workload',officer,async(_req,res)=>{
     const items=await cases.find({status:'In Progress'},
@@ -309,9 +312,10 @@ export async function installOfficer(app, db, cookie) {
   });
   app.post('/api/officer/cases',officer,async(req,res)=>{
     const complaint=clean(req.body?.complaint);
-    const report=await complaints.findOne({reference:complaint},{projection:{title:1,status:1}});
+    const report=await complaints.findOne({reference:complaint},{projection:{title:1,status:1,clarifications:1}});
     if(!report)return error(res,404,'Complaint not found.');
     if(report.status==='Resolved')return error(res,409,'This complaint is already resolved.');
+    if(report.clarifications?.some(row=>row.status==='Waiting'))return error(res,409,'Wait for the citizen’s reply before creating a case.');
     const tasks=[];
     const timeline=[event('Case opened')];
     if(req.body?.task!==undefined){
@@ -333,9 +337,13 @@ export async function installOfficer(app, db, cookie) {
   });
   app.post('/api/officer/cases/:ref/link',officer,async(req,res)=>{
     const complaint=clean(req.body?.complaint);
-    const report=await complaints.findOne({reference:complaint},{projection:{status:1}});
+    const report=await complaints.findOne({reference:complaint},{projection:summary});
     if(!report)return error(res,404,'Complaint not found.');
     if(report.status==='Resolved')return error(res,409,'This complaint is already resolved.');
+    if(report.clarifications?.some(row=>row.status==='Waiting'))return error(res,409,'Wait for the citizen’s reply before linking.');
+    const {candidates}=await suggestReport(report);
+    if(!candidates.some(row=>row.possibleSameIncident&&row.caseReference===req.params.ref))
+      return error(res,409,'This case is not a confirmed match for the complaint.');
     try {
       const result=await cases.updateOne({reference:req.params.ref,status:'In Progress',complaints:{$ne:complaint}},
         {$addToSet:{complaints:complaint},$push:{timeline:event('Related complaint linked')},$inc:{revision:1}});
@@ -371,6 +379,20 @@ export async function installOfficer(app, db, cookie) {
     const result=await cases.updateOne({reference:req.params.ref,status:'In Progress'},
       {$set:{priority,priorityAt:new Date(),priorityBy:req.officer._id},$inc:{revision:1}});
     if(!result.matchedCount)return error(res,409,'Priority can only change on an open case.');
+    res.json({ok:true});
+  });
+  app.post('/api/officer/cases/:ref/tasks/:id/title',officer,async(req,res)=>{
+    const title=clean(req.body?.title);
+    if(title.length<3||title.length>140)return error(res,400,'Enter a task description of 3–140 characters.');
+    const item=await cases.findOne({reference:req.params.ref,status:'In Progress'});
+    const task=item?.tasks.find(row=>row.id===req.params.id);
+    if(!task||task.status!=='Assigned'||task.departmentUpdates?.length||task.evidence)
+      return error(res,409,'Only an assigned task with no recorded work can be corrected here.');
+    if(item.tasks.some(row=>row.id!==task.id&&row.department===task.department&&row.title.trim().toLowerCase()===title.toLowerCase()))
+      return error(res,409,'That task is already assigned to this department.');
+    const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress','tasks.id':task.id},
+      {$set:{'tasks.$.title':title},$push:{timeline:event('Department task description corrected')},$inc:{revision:1}});
+    if(!result.modifiedCount)return error(res,409,'This case changed. Refresh and retry.');
     res.json({ok:true});
   });
   app.post('/api/officer/cases/:ref/tasks/:id/reassign',officer,async(req,res)=>{

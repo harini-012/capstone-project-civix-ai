@@ -1,8 +1,9 @@
+import {reviewIntake} from './intake.js';
 import express from 'express';
 import helmet from 'helmet';
 import { rateLimit } from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ObjectId } from 'mongodb';
 import { connect } from './db.js';
@@ -243,6 +244,24 @@ function parsePhoto(photo) {
   return { type: kind, data: bytes };
 }
 
+const intakeKey=createHmac('sha256',SESSION_SECRET).update('civix-complaint-intake-v1').digest();
+const intakeDigest=({title,description,location},photo)=>createHash('sha256')
+  .update(JSON.stringify([title,description,location,photo?.type??null]))
+  .update(photo?.data??'').digest('hex');
+
+app.post('/api/complaints/intake',citizen,writeLimit,async(req,res)=>{
+  const fields=Object.fromEntries(['title','description','location'].map(key=>[key,clean(req.body?.[key])]));
+  if(fields.title.length<5||fields.title.length>100||fields.description.length<10||fields.description.length>1500||
+    fields.location.length<3||fields.location.length>180)return fail(res,400,'Complete the title, description and location first.');
+  let photo;
+  try{photo=parsePhoto(req.body?.photo);}catch(err){return fail(res,400,err.message);}
+  const review=await reviewIntake(fields,photo);
+  const token=jwt.sign({digest:intakeDigest(fields,photo),review},intakeKey,{
+    subject:String(req.user._id),audience:'complaint-intake',expiresIn:'15m'
+  });
+  res.json({...review,token});
+});
+
 app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
   const { title, description, location } = Object.fromEntries(
     ['title', 'description', 'location'].map(key => [key, clean(req.body?.[key])]),
@@ -278,6 +297,32 @@ app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
     return fail(res, 400, error.message);
   }
 
+  let review;
+  try{
+    const checked=jwt.verify(req.body.intakeToken,intakeKey,{algorithms:['HS256'],audience:'complaint-intake',subject:String(req.user._id)});
+    if(checked.digest===intakeDigest({title,description,location},photo))review=checked.review;
+  }catch{}
+  if(!review)return fail(res,409,'Review the current complaint details and photo before submitting.');
+  if(review.photoMatch==='mismatch')return fail(res,400,'Replace or remove the unrelated photo, then review the report again.');
+  if(photo&&['uncertain','unavailable'].includes(review.photoMatch)&&req.body.confirmPhoto!==true)
+    return fail(res,400,'Confirm that the photo shows the reported issue.');
+  const scope=req.body.scope;
+  if(!['public','internal'].includes(scope)||review.scope==='internal'&&scope!=='internal')
+    return fail(res,400,'Confirm the type of issue before submitting.');
+  let internal;
+  if(scope==='internal'){
+    const fields=Object.fromEntries(['organisation','channel','reportedOn','reference','outcome','response','remaining']
+      .map(key=>[key,clean(req.body.internal?.[key])]));
+    const reportedOn=new Date(fields.reportedOn+'T00:00:00Z');
+    if(!fields.organisation||fields.organisation.length>160||!fields.channel||fields.channel.length>160||
+      !/^\d{4}-\d{2}-\d{2}$/.test(fields.reportedOn)||!Number.isFinite(+reportedOn)||
+      reportedOn.toISOString().slice(0,10)!==fields.reportedOn||fields.reference.length>100||
+      !['no-response','unresolved'].includes(fields.outcome)||fields.response.length>1000||
+      (fields.outcome==='unresolved'&&fields.response.length<10)||fields.remaining.length<10||fields.remaining.length>1000)
+      return fail(res,400,'Report the issue internally first, then provide the date, outcome and unresolved details.');
+    internal=fields;
+  }
+
   const at = new Date();
   const report = {
     owner: req.user._id,
@@ -286,11 +331,12 @@ app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
     description,
     location,
     pin,
-    photo,
+    photo,scope,...(internal?{internal}:{}),
+    intake:{scope:review.scope,photoMatch:review.photoMatch},
     status: 'Submitted',
     createdAt: at,
     tasks: [],
-    timeline: [{ label: 'Complaint received', at }],
+    timeline: [{ label: internal?'Internal issue referred for grievance review':'Complaint received', at }],
   };
 
   await complaints.insertOne(report);

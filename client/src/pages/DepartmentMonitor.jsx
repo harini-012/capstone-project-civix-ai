@@ -127,6 +127,7 @@ function DepartmentTasks({name}){
 
 function Escalation({row,refresh}){
   const [draft,setDraft]=useState(null);
+  const [open,setOpen]=useState(false);
   const [sent,setSent]=useState(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -138,7 +139,7 @@ function Escalation({row,refresh}){
       if(action==='draft')setDraft(await api(path+'draft',{}));
       else{
         const {escalation}=await api(path+'send',{since:draft.since,message:draft.message});
-        setSent(escalation);setDraft(null);refresh();
+        setSent(escalation);setDraft(null);setOpen(false);refresh();
       }
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
@@ -147,18 +148,19 @@ function Escalation({row,refresh}){
   if(delivered)return <><p>Grievance Officer · Escalation sent {date(delivered.at)}</p>
     <p className="preserve">{delivered.message}</p></>;
   return <>
-    <ErrorNote message={error}/>
-    {draft?<form onSubmit={event=>{event.preventDefault();run('send');}}>
-      <label>{draft.source==='ai'?'AI draft':'Standard template'}
-        <textarea value={draft.message} rows={4} minLength={10} maxLength={1200} required
-          onChange={event=>setDraft({...draft,message:event.target.value})}/>
-      </label>
-      <div className="inline-actions">
+    <button type="button" className="btn outline" onClick={()=>{setOpen(true);setError('');if(!draft)run('draft');}}>Open escalation form</button>
+    {open&&<WorkDialog title="Department escalation" subtitle={row.caseTitle+' · '+row.caseReference} onClose={()=>setOpen(false)}>
+      <p><strong>Task</strong> · {row.title}</p>
+      <p>No department update for at least 48 hours.</p>
+      <ErrorNote message={error}/>
+      {!draft&&(busy?<p role="status">Preparing draft…</p>:<button type="button" className="btn outline" onClick={()=>run('draft')}>Retry draft</button>)}
+      {draft&&<form className="work-form" onSubmit={event=>{event.preventDefault();run('send');}}>
+        <label>{draft.source==='ai'?'AI-assisted message':'Escalation message'}
+          <textarea value={draft.message} rows={5} minLength={10} maxLength={1200} required
+            onChange={event=>setDraft({...draft,message:event.target.value})}/>
+        </label>
         <button className="btn primary" disabled={busy}>{busy?'Sending…':'Send to department'}</button>
-        <button type="button" className="btn outline" disabled={busy} onClick={()=>setDraft(null)}>Cancel</button>
-      </div>
-    </form>:<button type="button" className="btn outline" disabled={busy} onClick={()=>run('draft')}>
-      {busy?'Preparing draft…':'Draft escalation'}
-    </button>}
+      </form>}
+    </WorkDialog>}
   </>;
 }

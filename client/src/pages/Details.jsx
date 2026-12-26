@@ -51,12 +51,17 @@ function Details(){
     try{setReport(await api('/complaints/'+encodeURIComponent(reference)+'/review',{reason:new FormData(event.currentTarget).get('reason')}));}
     catch(err){setReviewError(err.message);}finally{setBusy(false);}
   }
+  useEffect(()=>{
+    if(location.hash==='#officer-question'&&report?.reference===reference){
+      document.getElementById('officer-question')?.scrollIntoView({block:'start'});
+    }
+  },[location.hash,report?.reference,reference]);
   return <><Link className="back" to="/citizen/complaints"><ArrowLeft size={17}/> My complaints</Link>
     <ErrorNote message={error}/>{!report&&!error&&<p role="status">Loading complaint…</p>}
     {report&&<><Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
       {location.state?.submitted&&<p className="success" role="status"><CheckCircle2 size={18}/> Complaint submitted. Your tracking reference is {report.reference}.</p>}
       {report.caseReference&&<p className="auth-note">Shared case {report.caseReference}. Use your own complaint reference to track this report.</p>}
-      {clarifications.length>0&&<section className="card panel clarification-panel">
+      {clarifications.length>0&&<section id="officer-question" className="card panel clarification-panel">
         <h2>{pendingClarification?'The officer needs more information':'Clarification history'}</h2>
         <ClarificationHistory items={clarifications}/>
         {pendingClarification&&<form key={pendingClarification.id} onSubmit={replyToOfficer}>
@@ -71,6 +76,7 @@ function Details(){
       {report.hasPhoto&&<img className="evidence" src={'/api/complaints/'+encodeURIComponent(reference)+'/photo'} alt="Photo submitted with this complaint"/>}
       {report.tasks?.length>0&&<div className="detail-tasks"><h2>Departmental actions</h2><p>The case stays open until all required work has been verified.</p>{report.tasks.map(task=><div className="case-line" key={task.title}><div><strong>{task.title}</strong><small>{task.department}</small></div><Status value={task.status}/></div>)}</div>}</section>
       <section className="card panel"><h2>Progress</h2>
+        {pendingClarification&&<p className="auth-note"><a href="#officer-question">Officer question awaiting your reply</a></p>}
         <ol className="tracker">{['Submitted','Assigned','In Progress','Awaiting verification','Resolved'].map((step,i)=>{
           const stage=report.status==='Resolved'?4:report.tasks?.some(task=>task.status==='Awaiting verification')?3:report.status==='In Progress'?2:report.tasks?.length?1:0;
           return <li key={step} className={i<=stage?'done':'pending'} aria-current={i===stage?'step':undefined}><span aria-hidden="true">{i<=stage?'✓':i+1}</span>{step}<small className="sr-only">{i<=stage?' completed':' not completed'}</small></li>;
