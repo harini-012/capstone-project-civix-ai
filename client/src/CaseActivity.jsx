@@ -33,6 +33,17 @@ export function WorkDetails({entry}){
   </>;
 }
 
+export function EscalationDetails({entry}){
+  return <>
+    {(entry.reason||entry.requestedAction||entry.dueDate)&&<dl className="work-facts">
+      {entry.reason&&<div><dt>Reason</dt><dd>{entry.reason}</dd></div>}
+      {entry.dueDate&&<div><dt>Respond by</dt><dd><time dateTime={entry.dueDate}>{entry.dueDate}</time></dd></div>}
+      {entry.requestedAction&&<div><dt>Requested action</dt><dd>{entry.requestedAction}</dd></div>}
+    </dl>}
+    <p className="preserve">{entry.message}</p>
+  </>;
+}
+
 export function Activity({task}){
   const entries=[
     ...(task.departmentUpdates??[]).map(update=>({
@@ -40,7 +51,7 @@ export function Activity({task}){
       kind:'department',title:update.status==='Awaiting verification'?'Completion submitted':'Progress recorded'
     })),
     ...(task.escalations??(task.escalation?[task.escalation]:[])).map(entry=>({
-      ...entry,source:'Grievance Officer · Escalation',kind:'officer',title:'Follow-up requested',note:entry.message
+      ...entry,source:'Grievance Officer · Escalation',kind:'officer',title:entry.subject||'Follow-up requested',escalation:true
     })),
     ...(task.reviews?.length?task.reviews:task.returnReason?[{at:task.returnedAt,note:task.returnReason,action:'return'}]:[]).map(entry=>({
       ...entry,source:'Grievance Officer · Verification',kind:'officer',title:entry.action==='return'?'Returned for correction':'Work verified'
@@ -51,7 +62,7 @@ export function Activity({task}){
     {entries.length?<ol>{entries.map((entry,index)=><li key={index} className={'activity-'+entry.kind}>
       <div className="activity-meta"><strong>{entry.source}{entry.authorName&&!entry.yours?' · '+entry.authorName:''}</strong>
         {entry.at&&<time dateTime={entry.at}>{date(entry.at)}</time>}</div>
-      <h4>{entry.title}</h4><WorkDetails entry={entry}/>
+      <h4>{entry.title}</h4>{entry.escalation?<EscalationDetails entry={entry}/>:<WorkDetails entry={entry}/>}
     </li>)}</ol>:<p>No work updates or officer messages yet.</p>}
   </section>;
 }

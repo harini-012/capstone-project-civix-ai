@@ -1,5 +1,5 @@
 import {DepartmentQuestions} from '../DepartmentQuestions';
-import {Activity,Priority,WorkDialog} from '../CaseActivity';
+import {Activity,EscalationDetails,Priority,WorkDialog} from '../CaseActivity';
 import React,{useEffect,useState} from 'react';
 import {Link,useParams} from 'react-router-dom';
 import {ArrowUpRight,Building2} from 'lucide-react';
@@ -101,14 +101,14 @@ function DepartmentTasks({name}){
     <ErrorNote message={error}/>
     {busy&&<p role="status">Loading assignments…</p>}
     {data&&<div className="department-task-list">{data.length?data.map(row=><article className="card panel department-task work-task" data-priority={row.priority} key={row.caseReference+row.id}>
-      <div className="panel-head"><div><h2>{row.title}</h2><small>{row.caseTitle} · {row.caseReference}</small></div>
+      <div className="panel-head department-work-heading"><div>
+        <small>{row.caseReference} · {row.caseTitle}</small><h2>{row.title}</h2></div>
         <div className="inline-actions"><Priority value={row.priority}/><Status value={row.status}/></div></div>
-      {row.inactive&&<div className="inactivity-alert">
-        <strong>Department update overdue</strong>
-        {row.since&&<p>Last recorded activity · {date(row.since)}</p>}
-        <Escalation key={row.since} row={row} refresh={refresh}/>
+      {row.inactive&&<div className="department-overdue-summary"><strong>Department update overdue</strong>
+        {row.since&&<span>Last recorded activity · {date(row.since)}</span>}
       </div>}
-      <div className="inline-actions">
+      <div className="department-work-actions inline-actions">
+        {row.inactive&&<Escalation key={row.since} row={row} department={name} refresh={refresh}/>}
         <button type="button" className="btn outline" onClick={()=>setPreview(row.caseReference+row.id)}>View case activity</button>
         {preview===row.caseReference+row.id&&<WorkDialog title={row.title} subtitle={row.caseTitle+' · '+row.caseReference}
           onClose={()=>setPreview(null)}>
@@ -125,9 +125,13 @@ function DepartmentTasks({name}){
 }
 
 
-function Escalation({row,refresh}){
+function Escalation({row,department,refresh}){
   const [draft,setDraft]=useState(null);
   const [open,setOpen]=useState(false);
+  const [fields,setFields]=useState({subject:'Progress update requested',reason:'Overdue progress update',
+    dueDate:'',requestedAction:'Record current progress, any blockers and the next scheduled action.'});
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const field=name=>({value:fields[name],onChange:event=>setFields({...fields,[name]:event.target.value})});
   const [sent,setSent]=useState(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -138,23 +142,37 @@ function Escalation({row,refresh}){
     try{
       if(action==='draft')setDraft(await api(path+'draft',{}));
       else{
-        const {escalation}=await api(path+'send',{since:draft.since,message:draft.message});
+        const {escalation}=await api(path+'send',{...fields,since:draft.since,message:draft.message});
         setSent(escalation);setDraft(null);setOpen(false);refresh();
       }
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }
   const delivered=row.escalation??sent;
-  if(delivered)return <><p>Grievance Officer · Escalation sent {date(delivered.at)}</p>
-    <p className="preserve">{delivered.message}</p></>;
+  if(delivered)return <details className="sent-escalation">
+    <summary>Escalation sent · {date(delivered.at)}</summary>
+    {delivered.subject&&<h3>{delivered.subject}</h3>}<EscalationDetails entry={delivered}/>
+  </details>;
   return <>
-    <button type="button" className="btn outline" onClick={()=>{setOpen(true);setError('');if(!draft)run('draft');}}>Open escalation form</button>
+    <button type="button" className="btn primary" onClick={()=>{setOpen(true);setError('');if(!draft)run('draft');}}>Open escalation form</button>
     {open&&<WorkDialog title="Department escalation" subtitle={row.caseTitle+' · '+row.caseReference} onClose={()=>setOpen(false)}>
-      <p><strong>Task</strong> · {row.title}</p>
-      <p>No department update for at least 48 hours.</p>
+      <dl className="work-facts escalation-context">
+        <div><dt>Assigned task</dt><dd>{row.title}</dd></div>
+        <div><dt>Recipient</dt><dd>{department}</dd></div>
+        <div><dt>Case priority</dt><dd>{row.priority}</dd></div>
+        <div><dt>Last recorded activity</dt><dd>{date(row.since)}</dd></div>
+      </dl>
       <ErrorNote message={error}/>
       {!draft&&(busy?<p role="status">Preparing draft…</p>:<button type="button" className="btn outline" onClick={()=>run('draft')}>Retry draft</button>)}
-      {draft&&<form className="work-form" onSubmit={event=>{event.preventDefault();run('send');}}>
+      {draft&&<form className="work-form escalation-form" onSubmit={event=>{event.preventDefault();run('send');}}>
+        <label>Subject<input {...field('subject')} minLength={5} maxLength={120} required/></label>
+        <div className="work-form-row">
+          <label>Reason<select {...field('reason')}>
+            {['Overdue progress update','Work blocked','Evidence needed','Other'].map(reason=><option key={reason}>{reason}</option>)}
+          </select></label>
+          <label>Respond by (IST)<input {...field('dueDate')} type="date" min={today} required/></label>
+        </div>
+        <label>Requested action<textarea {...field('requestedAction')} rows={2} minLength={10} maxLength={400} required/></label>
         <label>{draft.source==='ai'?'AI-assisted message':'Escalation message'}
           <textarea value={draft.message} rows={5} minLength={10} maxLength={1200} required
             onChange={event=>setDraft({...draft,message:event.target.value})}/>

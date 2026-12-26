@@ -288,7 +288,19 @@ export async function installOfficer(app, db, cookie) {
     if(req.body?.since!==since)return error(res,409,'Task activity changed. Refresh and review the new status.');
     const message=clean(req.body?.message);
     if(message.length<10||message.length>1200)return error(res,400,'Enter an escalation message of 10–1,200 characters.');
-    const escalation={department:task.department,since,message,at:new Date(),authorName:req.officer.name};
+    const subject=clean(req.body?.subject);
+    const reason=clean(req.body?.reason);
+    const requestedAction=clean(req.body?.requestedAction);
+    const dueDate=clean(req.body?.dueDate);
+    const parsedDueDate=new Date(dueDate+'T00:00:00Z');
+    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    if(subject.length<5||subject.length>120||!['Overdue progress update','Work blocked','Evidence needed','Other'].includes(reason)||
+      requestedAction.length<10||requestedAction.length>400||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)||
+      !Number.isFinite(+parsedDueDate)||parsedDueDate.toISOString().slice(0,10)!==dueDate||dueDate<today){
+      return error(res,400,'Enter a subject, reason, requested action and a response date of today or later.');
+    }
+    const escalation={department:task.department,since,message,subject,reason,requestedAction,dueDate,
+      at:new Date(),authorName:req.officer.name};
     const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},{
       $push:{'tasks.$[task].escalations':{$each:[escalation],$slice:-30}},
       $inc:{revision:1}

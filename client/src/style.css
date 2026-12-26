@@ -856,3 +856,108 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
 @media (max-width:650px) {
   .officer-notice { position:static; width:100%; max-height:none; margin-bottom:16px; }
 }
+/* Shared navigation feedback and escalation layout */
+.hero {
+  isolation: isolate;
+  background: #eeeff1;
+  padding-block: clamp(58px, 7vw, 100px);
+}
+.hero::before, .hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.hero::before {
+  z-index: -2;
+  background: url('/civic-hall.jpg') right 40% / cover no-repeat;
+  filter: brightness(1.06);
+}
+.hero::after {
+  z-index: -1;
+  background: linear-gradient(92deg, rgba(248,248,249,.97), rgba(248,248,249,.87) 27%, rgba(248,248,249,.32) 51%, transparent 72%);
+}
+.hero .wrap { width: min(100%, 1440px); padding-inline: clamp(20px, 4vw, 56px); }
+
+.notification-row:is(:hover,:focus-visible),
+.report-row:is(:hover,:focus-visible),
+.title-card:is(:hover,:focus-visible),
+.department-card:is(:hover,:focus-visible) {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .public-nav > a:not(.btn):hover, .tabs a:hover, .officer-sidebar nav a:hover,
+  .btn:not(:disabled):hover, .pill:hover, .hero-browse:hover, .back:hover,
+  .notification-row:hover strong, .report-row:hover strong, .case-list-row:hover strong,
+  .department-card:hover h2, .command-side a:hover h2 {
+    text-decoration: underline;
+    text-underline-offset: .27em;
+    text-decoration-thickness: 1px;
+  }
+}
+.notification-row:focus-visible, .report-row:focus-visible, .title-card:focus-visible,
+.department-card:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.overview-with-questions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(245px, 320px);
+  align-items: start;
+  gap: 18px;
+}
+.overview-with-questions > .panel { margin: 0; }
+.overview-with-questions .officer-notice {
+  position: static;
+  width: 100%;
+  max-height: none;
+  box-shadow: var(--shadow);
+  border-top: 1px solid var(--line);
+}
+.officer-notice-row p { margin: 6px 0 12px; overflow-wrap: anywhere; }
+
+.department-task.work-task {
+  border: 1px solid var(--line);
+  padding: clamp(16px, 2.5vw, 26px);
+}
+.department-work-heading h2 { margin: 4px 0 0; }
+.department-work-heading small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.department-overdue-summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.department-overdue-summary strong { color: var(--danger); }
+.department-overdue-summary span { color: var(--muted); font-size: .9rem; }
+.department-work-actions { margin-top: 12px; }
+.sent-escalation { flex-basis: 100%; }
+.escalation-context {
+  margin: 0 0 16px;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.escalation-form {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.escalation-form textarea { resize: vertical; }
+
+@media (max-width: 760px) {
+  .overview-with-questions { grid-template-columns: 1fr; }
+  .overview-with-questions .officer-notice { grid-row: 1; margin: 0; }
+}
+@media (max-width: 600px) {
+  .hero::after {
+    background: linear-gradient(180deg, rgba(248,248,249,.96), rgba(248,248,249,.88) 58%, rgba(248,248,249,.54));
+  }
+}
