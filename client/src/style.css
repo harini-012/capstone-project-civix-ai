@@ -167,7 +167,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   color: var(--accent-ink); font-weight: 500; font-size: .92rem; text-decoration: none;
 }
 
-.hero-browse:hover { text-decoration: underline; }
+
 
 /* Content bands */
 .band { padding: clamp(56px, 8vw, 88px) 0; scroll-margin-top: 90px; background: var(--bg); }
@@ -856,6 +856,7 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
 @media (max-width:650px) {
   .officer-notice { position:static; width:100%; max-height:none; margin-bottom:16px; }
 }
+
 /* Shared navigation feedback and escalation layout */
 .hero {
   isolation: isolate;
@@ -886,16 +887,6 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
   background: var(--surface);
   border-color: var(--line);
   color: var(--ink);
-}
-@media (hover: hover) {
-  .public-nav > a:not(.btn):hover, .tabs a:hover, .officer-sidebar nav a:hover,
-  .btn:not(:disabled):hover, .pill:hover, .hero-browse:hover, .back:hover,
-  .notification-row:hover strong, .report-row:hover strong, .case-list-row:hover strong,
-  .department-card:hover h2, .command-side a:hover h2 {
-    text-decoration: underline;
-    text-underline-offset: .27em;
-    text-decoration-thickness: 1px;
-  }
 }
 .notification-row:focus-visible, .report-row:focus-visible, .title-card:focus-visible,
 .department-card:focus-visible {
@@ -960,4 +951,76 @@ input[type="checkbox"], input[type="radio"] { width: auto; min-height: 0; }
   .hero::after {
     background: linear-gradient(180deg, rgba(248,248,249,.96), rgba(248,248,249,.88) 58%, rgba(248,248,249,.54));
   }
+}
+
+
+/* Consistent portal cards, navigation and priority indicators */
+@media (hover: hover) {
+  .topbar .public-nav > a:hover,
+  .tabs a:hover,
+  .officer-sidebar nav a:hover {
+    background-color: var(--accent-soft);
+    color: var(--ink);
+    text-decoration: none;
+  }
+}
+
+.card,
+.service-grid article,
+.command-card,
+.work-tile,
+.title-card,
+.report-row {
+  --portal-card-radius: 16px;
+  border-radius: var(--portal-card-radius);
+}
+.card:not(.officer-notice),
+.service-grid article,
+.command-card,
+.work-tile,
+.report-row {
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--accent);
+  background-color: var(--surface);
+}
+.title-card:is(:hover, :focus-visible),
+.report-row:is(:hover, :focus-visible),
+.department-card:is(:hover, :focus-visible) {
+  border-top-color: var(--accent);
+}
+.card.panel,
+.department-task.work-task { padding: clamp(16px, 2.5vw, 26px); }
+.department-task.work-task { border-radius: 16px; }
+.department-task.work-task[data-priority],
+.work-tile[data-priority] { border-left: 1px solid var(--line); }
+.card.command-hero, .command-card.command-hero { background-color: var(--accent-soft); }
+
+.work-priority {
+  box-sizing: border-box;
+  justify-content: center;
+  inline-size: 8.8rem;
+  border: 1px solid transparent;
+}
+.work-priority.priority-high { background: #fce8e7; border-color: #ecc0bc; color: #982c25; }
+.work-priority.priority-medium { background: #fff3ce; border-color: #ead488; color: #735209; }
+.work-priority.priority-low { background: #e5f4e9; border-color: #b7ddc2; color: #24613a; }
+.title-card:has(> .work-priority) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.8rem 18px;
+  align-items: center;
+  gap: 12px;
+}
+.title-card:has(> .work-priority) > :first-child { min-width: 0; overflow-wrap: anywhere; }
+
+.home .cta-inner .pill,
+.home .hero-actions .pill:not(.ghost) {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+@media (max-width: 480px) {
+  .title-card:has(> .work-priority) { grid-template-columns: minmax(0,1fr) 18px; }
+  .title-card:has(> .work-priority) > .work-priority { grid-column: 1; grid-row: 2; justify-self: start; }
+  .title-card:has(> .work-priority) > svg { grid-column: 2; grid-row: 1 / 3; }
 }
