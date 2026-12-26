@@ -1,3 +1,4 @@
+import {escalationLink} from './pages/Escalations';
 import React,{useEffect,useState} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 import {api} from './api';
@@ -75,7 +76,7 @@ export function OfficerEscalationReminder(){
         setDepartments(previous=>previous.map(row=>row.name===next.name?{...row,needsEscalation:0}:row));
         return;
       }
-      navigate('/officer/departments/'+department+'?'+new URLSearchParams({escalate:task.id,case:task.caseReference}));
+      navigate(escalationLink(next.name,task));
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }

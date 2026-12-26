@@ -1,10 +1,11 @@
+import Escalations from './Escalations';
 import {OfficerEscalationReminder} from '../WorkspaceReminder';
 import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities,normalizePriority} from '../../../shared/priority.js';
 import {Activity,Priority,WorkDetails,WorkDialog} from '../CaseActivity';
 import React, {useEffect,useState} from 'react';
 import {Link,Routes,Route,Navigate,useParams,useNavigate,useLocation,useSearchParams} from 'react-router-dom';
-import {Building2,ChevronRight,ClipboardList,FilePlus2,FolderOpen,LayoutDashboard,ShieldCheck} from 'lucide-react';
+import {Building2,ChevronRight,ClipboardList,FilePlus2,FolderOpen,LayoutDashboard,ShieldCheck,Bell} from 'lucide-react';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
 import ClarificationHistory from '../ClarificationHistory';
@@ -578,6 +579,7 @@ const officerNavigation=[
   ['/officer/cases','Cases',FolderOpen],
   ['/officer/tasks','Task Assignment',FilePlus2],
   ['/officer/departments','Departments',Building2],
+  ['/officer/escalations','Escalations',Bell],
   ['/officer/verification','Verification queue',ShieldCheck],
 ];
 
@@ -600,6 +602,7 @@ export default function Officer({account,logout}){
         <Route path="cases" element={<Listing key="cases" type="cases"/>}/>
         <Route path="cases/:ref" element={<KeyedWorkspace/>}/>
         <Route path="tasks" element={<TaskAssignment/>}/>
+        <Route path="escalations" element={<Escalations/>}/>
         <Route path="departments" element={<DepartmentBoard/>}/>
         <Route path="departments/:name" element={<DepartmentDetail/>}/>
         <Route path="tasks/:ref" element={<KeyedTaskWorkspace account={account}/>}/>
