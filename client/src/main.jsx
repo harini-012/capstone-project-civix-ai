@@ -1,3 +1,4 @@
+import {CitizenReminder} from './WorkspaceReminder';
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { createRoot } from 'react-dom/client';
@@ -254,6 +255,8 @@ function App() {
           />
         </Routes>
       </div>
+
+      {user&&!loading&&(location.pathname==='/citizen'||location.pathname.startsWith('/citizen/'))&&<CitizenReminder key={user.email}/>}
 
       <footer className="portal-footer">
         <div className="footer-inner">

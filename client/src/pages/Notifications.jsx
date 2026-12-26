@@ -43,7 +43,7 @@ export default function Notifications({user}){
         return <section className="notification-summary" key={report.reference}>
           <h3>{report.title}</h3>
           {question&&<><strong>Officer question · Reply needed</strong><p className="preserve">{question.question}</p>
-            <Link className="btn primary" to={'/citizen/complaints/'+encodeURIComponent(report.reference)+'#officer-question'}>View case and reply</Link></>}
+            <Link className="btn primary" to={'/citizen/complaints/'+encodeURIComponent(report.reference)+'#officer-question'}>Reply</Link></>}
         </section>;
       })}
       <h3>Progress timeline</h3>

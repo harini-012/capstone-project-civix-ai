@@ -1,3 +1,4 @@
+import {OfficerEscalationReminder} from '../WorkspaceReminder';
 import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities,normalizePriority} from '../../../shared/priority.js';
 import {Activity,Priority,WorkDetails,WorkDialog} from '../CaseActivity';
@@ -606,6 +607,7 @@ export default function Officer({account,logout}){
         <Route path="verification" element={<Verification/>}/>
         <Route path="*" element={<Navigate to="/officer" replace/>}/>
       </Routes>
+      <OfficerEscalationReminder/>
   </Portal>;
 }
 

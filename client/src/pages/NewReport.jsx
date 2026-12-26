@@ -1,4 +1,4 @@
-import React, {useRef,useState} from 'react';
+import React, {useEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router-dom';
 import {Sparkles,MapPin,UploadCloud,ArrowRight} from 'lucide-react';
 import {api} from '../api';
@@ -21,6 +21,8 @@ function NewReport(){
   const [error,setError]=useState('');
   const [review,setReview]=useState(null);
   const fileInput=useRef(null);
+  const reviewHeading=useRef(null);
+  useEffect(()=>{if(review)reviewHeading.current?.focus();},[review]);
   const [hasPhoto,setHasPhoto]=useState(false);
   const [scope,setScope]=useState('');
   const [reported,setReported]=useState('');
@@ -43,7 +45,10 @@ function NewReport(){
     },()=>setPinMessage('Location unavailable. You can use a street or landmark.'),{timeout:8000});
   }
   async function submit(event){
-    event.preventDefault();setBusy(true);setError('');
+    event.preventDefault();
+    const intent=event.nativeEvent.submitter?.value;
+    if((!review&&intent!=='review')||(review&&intent!=='submit'))return;
+    setBusy(true);setError('');
     const fields=Object.fromEntries(new FormData(event.currentTarget));
     try{
       const payload={title:fields.title,location:fields.location,description,pin,photo:await photoData(fields.photo?.size?fields.photo:null)};
@@ -86,7 +91,8 @@ function NewReport(){
         </div>}
       </div>
       {review&&<section className="card panel intake-review" aria-live="polite">
-        <h2>Review before submission</h2>
+        <h2 ref={reviewHeading} tabIndex={-1}>Review before submission</h2>
+        <p>Review complete. Your complaint will be sent only when you select Submit complaint.</p>
         {review.photoMatch==='mismatch'&&<p className="error">The photo appears unrelated. Replace it or clear the photo field to continue.</p>}
         {review.photoMatch==='match'&&<p>The photo appears consistent with your description.</p>}
         {['uncertain','unavailable'].includes(review.photoMatch)&&<label className="confirm"><input type="checkbox" name="confirmPhoto" required/>
@@ -122,10 +128,13 @@ function NewReport(){
         </>}
       </section>}
       <ErrorNote message={error}/>
-      <button className="btn primary" disabled={busy||aiBusy||Boolean(review&&(review.photoMatch==='mismatch'||!scope||
-        scope==='internal'&&(reported!=='yes'||!['no-response','unresolved'].includes(outcome))))}>
-        {busy?'Checking…':!review?'Review complaint':scope==='internal'?'Refer unresolved issue':'Submit complaint'} <ArrowRight size={18}/>
-      </button>
+      {!review?<button key="review" type="submit" name="intent" value="review" className="btn outline" disabled={busy||aiBusy}>
+        {busy?'Reviewing…':'Review complaint'} <ArrowRight size={18}/>
+      </button>:<button key="submit" type="submit" name="intent" value="submit" className="btn primary"
+        disabled={busy||aiBusy||review.photoMatch==='mismatch'||!scope||
+          scope==='internal'&&(reported!=='yes'||!['no-response','unresolved'].includes(outcome))}>
+        {busy?'Submitting…':'Submit complaint'} <ArrowRight size={18}/>
+      </button>}
     </form>
   </>;
 }
