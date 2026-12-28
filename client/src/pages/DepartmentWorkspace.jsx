@@ -1,13 +1,14 @@
 import {departmentStage,workflowLabels} from '../../../shared/department-workflow.js';
 import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities} from '../../../shared/priority.js';
-import {Activity,EscalationDetails} from '../CaseActivity';
+import {Activity,WorkDialog} from '../CaseActivity';
 import React,{useEffect,useState} from 'react';
-import {Link,Navigate,useLocation,useNavigate,useSearchParams} from 'react-router-dom';
-import {ClipboardList,LayoutDashboard,Bell,ShieldCheck,MapPin} from 'lucide-react';
+import {Navigate,useLocation,useNavigate} from 'react-router-dom';
+import {ClipboardList,LayoutDashboard,Bell,ShieldCheck,MapPin,Sparkles} from 'lucide-react';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
 import {KpiCard,DonutChart,BarChart,StackedBars,palette,priorityColors} from '../staff-charts';
+
 const navigation=[
   ['/department','Overview',LayoutDashboard],
   ['/department/intake','Nodal inbox',ClipboardList],
@@ -49,14 +50,17 @@ function TaskContext({task}){
       .catch(err=>{if(active)setError(err.message);});
     return ()=>{active=false;};
   },[path]);
-  return <section className="department-case-context">
+  return <section className="dialog-section">
     <h3>Case brief</h3>
     <p><strong>Work instructions:</strong> {task.title}</p>
     <ErrorNote message={error}/>
     {!context&&!error&&<p role="status">Loading case context…</p>}
-    {context?.reports.length>0&&<button type="button" className="btn outline" disabled={busy} onClick={summarise}>
-      {busy?'Preparing summary…':'Generate AI summary'}
-    </button>}
+    {context?.reports.length>0&&<div className="ai-row">
+      <button type="button" className="btn ai-btn" disabled={busy} onClick={summarise}>
+        <Sparkles size={16} aria-hidden="true"/>{busy?'Preparing summary…':'Generate AI summary'}
+      </button>
+      <small>Summarises the citizen reports and updates for this case.</small>
+    </div>}
     {summary&&<p className="auth-note preserve" aria-live="polite">{summary}</p>}
     {context?.reports.length===0&&<p>No linked report details are available.</p>}
     {context?.reports.map(report=><details key={report.reference}>
@@ -106,14 +110,14 @@ function WorkflowControls({task,duty,onUpdate}){
     try{
       const result=await api(updatesPath(task).replace(/progress$/,'workflow'),{action,...data});
       if(result.id)onUpdate({...result,location:task.location});
-      setNotice(result.id?'Workflow updated.':'Request sent. Reopen the work record to check the reply.');
+      setNotice(result.id?'Workflow updated.':'Request sent. Reopen the case to check the reply.');
       setAction('');
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }
   if(task.caseStatus!=='In Progress'||task.status==='Verified')return null;
   const available=choices[stage]??[];
-  return <section className="department-workflow-controls">
+  return <section className="dialog-section">
     <h3>{stage==='accepted'?'Jurisdiction accepted. Assign the field officer next.':'Next action'}</h3>
     <p>{{
       intake:'Confirm this issue belongs to your department to unlock field assignment.',
@@ -124,13 +128,12 @@ function WorkflowControls({task,duty,onUpdate}){
       verification:'Waiting for final grievance verification.',
     }[stage]}</p>
     <div className="inline-actions">
-      {available.map(([value,label],index)=><button key={value} type="button" className={'btn '+(index===0?'primary':'outline')}
-        disabled={busy} aria-expanded={value==='accept'?undefined:action===value}
-        onClick={()=>{setError('');setNotice('');if(value==='accept')run(value);else setAction(value);}}>
+      {available.map(([value,label])=><button key={value} type="button" className="btn primary"
+        disabled={busy} onClick={()=>{setError('');setNotice('');if(value==='accept')run(value);else setAction(value);}}>
         {label}
       </button>)}
     </div>
-    {action&&<form className="work-form department-action-form" onSubmit={event=>{
+    {action&&<form className="work-form" onSubmit={event=>{
       event.preventDefault();run(action,Object.fromEntries(new FormData(event.currentTarget)));
     }}>
       {action==='assign'&&<label>Available field officer<select name="worker" required defaultValue="">
@@ -145,21 +148,87 @@ function WorkflowControls({task,duty,onUpdate}){
         <textarea name="note" rows={3} minLength={['clarify','feedback'].includes(action)?10:8}
           maxLength={['clarify','feedback'].includes(action)?400:700} required/>
       </label>}
-      <button className="btn primary" disabled={busy}>{busy?'Saving…':action==='assign'?'Confirm assignment':'Save and continue'}</button>
-      <button type="button" className="btn outline" disabled={busy} onClick={()=>setAction('')}>Cancel</button>
+      <div className="inline-actions">
+        <button className="btn primary" disabled={busy}>{busy?'Saving…':action==='assign'?'Confirm assignment':'Save and continue'}</button>
+        <button type="button" className="btn outline" disabled={busy} onClick={()=>setAction('')}>Cancel</button>
+      </div>
     </form>}
     <ErrorNote message={error}/>{notice&&<p role="status">{notice}</p>}
   </section>;
 }
 
+function EscalationPanel({task,onUpdate}){
+  const [openReply,setOpenReply]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const active=task.caseStatus==='In Progress'&&task.status!=='Verified';
+  const items=(task.escalations??[]).slice().reverse();
+  async function reply(event,entry){
+    event.preventDefault();
+    setBusy(true);setError('');setNotice('');
+    try{
+      const message=new FormData(event.currentTarget).get('message');
+      const updated=await api(updatesPath(task).replace(/progress$/,'escalation-reply'),{message,since:entry.since});
+      onUpdate({...updated,location:task.location});
+      setOpenReply(null);
+      setNotice('Reply sent to the grievance officer.');
+    }catch(err){setError(err.message);}
+    finally{setBusy(false);}
+  }
+  if(!items.length)return <p>No escalations on this task.</p>;
+  return <section className="dialog-section escalation-list">
+    <ErrorNote message={error}/>
+    {notice&&<p className="success" role="status">{notice}</p>}
+    {items.map((entry,index)=>{
+      const key=entry.since||entry.at||String(index);
+      return <article key={key} className="escalation-item">
+        <header>
+          <strong>{entry.subject||'Officer escalation'}</strong>
+          <small>{date(entry.at)}</small>
+        </header>
+        {entry.reason&&<p><b>Reason:</b> {entry.reason}</p>}
+        {entry.requestedAction&&<p><b>Requested action:</b> {entry.requestedAction}</p>}
+        {entry.dueDate&&<p><b>Respond by:</b> {entry.dueDate}</p>}
+        <p className="preserve">{entry.message}</p>
+        {entry.replies?.map((item,i)=><div key={i} className="question-answer">
+          <strong>{item.authorName} · Department reply</strong>
+          <small>{date(item.at)}</small>
+          <p className="preserve">{item.message}</p>
+        </div>)}
+        {active&&(openReply===key?<form className="work-form" onSubmit={event=>reply(event,entry)}>
+          <label>Your reply to the grievance officer
+            <textarea name="message" rows={4} minLength={8} maxLength={700} required/>
+          </label>
+          <div className="inline-actions">
+            <button className="btn primary" disabled={busy}>{busy?'Sending…':'Send reply'}</button>
+            <button type="button" className="btn outline" disabled={busy} onClick={()=>setOpenReply(null)}>Cancel</button>
+          </div>
+        </form>:<div className="inline-actions">
+          <button type="button" className="btn primary" onClick={()=>{setOpenReply(key);setError('');setNotice('');}}>Reply to escalation</button>
+        </div>)}
+      </article>;
+    })}
+  </section>;
+}
+
 function DepartmentTask({task,duty,showEscalations,onUpdate}){
-  const [params,setParams]=useSearchParams();
-  const selected=params.get('task')===task.id&&params.get('case')===task.caseReference;
-  const view=selected?params.get('view'):null;
-  const workLink=page=>'?'+new URLSearchParams({task:task.id,case:task.caseReference,view:page});
-  const [report,setReport]=useState('');
+  const [view,setView]=useState(null);
+  const [action,setAction]=useState('progress');
   const [findings,setFindings]=useState('');
+  const [report,setReport]=useState('');
   const [aiBusy,setAiBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState('');
+  const isSubmit=action==='submit';
+  const stage=departmentStage(task);
+  const replacesDemo=task.status==='Awaiting verification'&&task.evidence?.demo===true;
+  const slaHoursLeft=task.slaDueAt?Math.ceil((+new Date(task.slaDueAt)-Date.now())/3600000):null;
+  const actionable=task.caseStatus==='In Progress'&&task.status!=='Verified';
+  const canEdit=duty==='field'&&task.caseStatus==='In Progress'&&stage==='inspected';
+  const escalationCount=task.escalations?.length??0;
+
   async function draftATR(){
     setAiBusy(true);setError('');
     try{
@@ -168,41 +237,89 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
     }catch(err){setError(err.message);}
     finally{setAiBusy(false);}
   }
-  const [action,setAction]=useState('progress');
-  const [error,setError]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [notice,setNotice]=useState('');
-  const [replyTo,setReplyTo]=useState(null);
-  async function replyToEscalation(event,entry){
-    event.preventDefault();setBusy(true);setError('');
-    try{
-      const message=new FormData(event.currentTarget).get('message');
-      const updated=await api(updatesPath(task).replace(/progress$/,'escalation-reply'),{message,since:entry.since});
-      onUpdate({...updated,location:task.location});setReplyTo(null);setNotice('Reply sent to the grievance officer.');
-    }catch(err){setError(err.message);}
-    finally{setBusy(false);}
-  }
   async function submit(event){
     event.preventDefault();
     const form=event.currentTarget;
     setBusy(true);setError('');setNotice('');
-    try {
+    try{
       const {photo,...fields}=Object.fromEntries(new FormData(form));
       const attachment=photo?.size?await encodeEvidence(photo):undefined;
       const updated=await api(updatesPath(task),{...fields,attachment});
       onUpdate({...updated,location:task.location});
       setNotice(departmentStage(updated)==='atr'?'ATR sent to the nodal officer.':'Progress saved.');
-      form.reset();
-      setParams(new URLSearchParams(workLink('details').slice(1)),{replace:true});
-    } catch(err){setError(err.message);}
+      form.reset();setFindings('');setReport('');setView(null);
+    }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }
-  const replacesDemo=task.status==='Awaiting verification'&&task.evidence?.demo===true;
-  const pending=(task.escalations??[]).some(entry=>!task.departmentUpdates?.at(-1)?.at
-    || new Date(entry.at)>new Date(task.departmentUpdates.at(-1).at));
-  const stage=departmentStage(task);
-  const slaHoursLeft=task.slaDueAt?Math.ceil((+new Date(task.slaDueAt)-Date.now())/3600000):null;
-  const canEdit=duty==='field'&&task.caseStatus==='In Progress'&&stage==='inspected';
+
+  const detailsBody=<>
+    <TaskContext task={task}/>
+    {task.workflow?.inspection&&<p className="auth-note"><strong>Inspection:</strong> {task.workflow.inspection.note}</p>}
+    {task.workflow?.history?.length>0&&<details><summary>Department decisions</summary>
+      <ul>{task.workflow.history.map((event,index)=><li key={index}>{event.label} · {event.by}{event.note?' · '+event.note:''}</li>)}</ul>
+    </details>}
+    {(task.evidence?.internalReport||task.evidence?.draftReply)&&<section className="auth-note"><strong>ATR for the nodal officer:</strong> {task.evidence.internalReport||task.evidence.draftReply}
+      <p><strong>Outcome:</strong> {task.evidence.outcome==='reasoned-rejection'?'Reasoned rejection':'Corrective action completed'}</p>
+      <p><strong>Action taken:</strong> {task.evidence.note}</p>
+      {task.evidence.proofReference&&<p><strong>Proof reference:</strong> {task.evidence.proofReference}</p>}
+      {task.evidence.proofUrl&&<a href={task.evidence.proofUrl} rel="noreferrer" target="_blank">Open evidence link</a>}
+    </section>}
+    {task.evidence?.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
+      href={'/api/department/evidence/'+encodeURIComponent(task.evidence.attachmentId)}>View completion photo</a>}
+    <Activity task={task}/>
+  </>;
+
+  const formBody=<>
+    {duty==='field'&&<span className="work-priority department-stage">Field officer record</span>}
+    {stage==='atr'&&<p className="auth-note"><strong>Field findings:</strong> {task.evidence?.note}</p>}
+    <WorkflowControls key={stage} task={task} duty={duty} onUpdate={onUpdate}/>
+    {canEdit&&<form className="work-form" onSubmit={submit}>
+      <h3>Post an update</h3>
+      <div className="action-switch">
+        <button type="button" className={'btn '+(isSubmit?'outline':'primary')} onClick={()=>setAction('progress')}>Record progress</button>
+        <button type="button" className={'btn '+(isSubmit?'primary':'outline')} onClick={()=>setAction('submit')}>Action completed</button>
+      </div>
+      <input type="hidden" name="action" value={action}/>
+      <div className="work-form-row">
+        <label>Work location<input name="location" defaultValue={task.location??''} maxLength={160} required placeholder="Street, ward or site"/></label>
+        <label>Date work took place<input name="workDate" type="date" required/></label>
+      </div>
+      <label>{isSubmit?'Action completed description':'Work done so far'}
+        <textarea name="note" value={findings} onChange={event=>setFindings(event.target.value)} rows={4} minLength={8} maxLength={600} required
+          placeholder={isSubmit?'Describe what was done on site and who did it':'Describe the progress so far'}/>
+      </label>
+      {isSubmit&&<div className="ai-row">
+        <button type="button" className="btn ai-btn" disabled={aiBusy||findings.trim().length<8} onClick={draftATR}>
+          <Sparkles size={16} aria-hidden="true"/>{aiBusy?'Writing with AI…':'Write ATR with AI'}
+        </button>
+        <small>AI turns your description into a formal report. Review it before you send.</small>
+      </div>}
+      {isSubmit&&<label>Internal ATR for the nodal officer
+        <textarea name="internalReport" value={report} onChange={event=>setReport(event.target.value)} rows={5} minLength={10} maxLength={700} required/>
+      </label>}
+      <label>Next step or blocker<textarea name="nextStep" rows={2} maxLength={400} required={!isSubmit}/></label>
+      <fieldset><legend>{isSubmit?'Completion proof':'Supporting evidence (optional)'}</legend>
+        {isSubmit&&<>
+          <label>Field outcome<select name="outcome" required defaultValue=""><option value="">Select outcome</option>
+            <option value="resolved">Corrective action completed</option>
+            <option value="reasoned-rejection">Reasoned rejection</option>
+          </select></label>
+          <label>Completion photo (up to 1 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>
+        </>}
+        <div className="work-form-row">
+          <label>Photo, report or inspection reference<input name="proofReference" maxLength={160} placeholder="Inspection report number"/></label>
+          <label>HTTPS link to proof<input type="url" name="proofUrl" maxLength={1500} placeholder="https://"/></label>
+        </div>
+      </fieldset>
+      <ErrorNote message={error}/>
+      <button type="submit" className="btn primary" disabled={busy}>{busy?'Saving…':isSubmit?'Send ATR for nodal review':'Post progress'}</button>
+    </form>}
+    <DepartmentQuestions task={task} reference={task.caseReference} role="department" open={task.caseStatus==='In Progress'}
+      onChange={questions=>onUpdate({...task,questions})}/>
+  </>;
+
+  const viewTitles={details:'Case details',escalation:'Escalations',form:'Take action'};
+
   return <article className="card panel department-task work-task" data-priority={task.priority}>
     <small>{task.caseReference} · {task.caseTitle}</small>
     <h2>{task.title}</h2>
@@ -217,87 +334,28 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
       <div><strong>Last activity</strong><p>{task.since?date(task.since):'No activity recorded'}</p></div>
     </div>
     {task.questions?.some(question=>!question.reply)&&<p className="inactivity-alert">Grievance Officer requested more information</p>}
-    {!showEscalations&&pending&&<p className="inactivity-alert">Follow-up requested by the Grievance Officer</p>}
-    {showEscalations&&task.escalations?.slice().reverse().map((entry,index)=><details key={index}>
-      <summary>{entry.subject||'Officer escalation'} · {date(entry.at)}</summary>
-      <EscalationDetails entry={entry}/>
-      {task.caseStatus==='In Progress'&&task.status!=='Verified'&&<div className="inline-actions">
-        <button type="button" className="btn primary" onClick={()=>{setReplyTo(entry.since);setError('');}}>Reply to escalation</button>
-        
-      </div>}
-      {replyTo===entry.since&&<form className="work-form department-action-form" onSubmit={event=>replyToEscalation(event,entry)}>
-        <label>Reply to grievance officer<textarea name="message" rows={3} minLength={8} maxLength={700} required/></label>
-        <ErrorNote message={error}/>
-        <button className="btn primary" disabled={busy}>Send reply</button>
-        <button type="button" className="btn outline" onClick={()=>setReplyTo(null)}>Cancel</button>
-      </form>}
-    </details>)}
+    {escalationCount>0&&<div className="escalation-banner">
+      <p><strong>Grievance officer escalation</strong> · {escalationCount} {escalationCount===1?'message':'messages'}</p>
+      <button type="button" className="btn primary" onClick={()=>setView('escalation')}>Reply to escalation</button>
+    </div>}
     {task.returnReason&&<p className="inactivity-alert">{stage==='reroute'?'Returned for rerouting':'Returned for correction'} · {task.returnReason}</p>}
     {notice&&<p className="success" role="status">{notice}</p>}
-    {!showEscalations&&!view&&<Link className="btn primary" to={workLink('details')}>View case details</Link>}
-    {view&&<div className="inline-actions">
-      <Link className="btn outline" to={view==='form'?workLink('details'):'?'}>{view==='form'?'Back to case details':'Back to tasks'}</Link>
-    </div>}
-    {view==='details'&&<section className="department-detail-view">
-      <TaskContext task={task}/>
-      {task.workflow?.inspection&&<p className="auth-note"><strong>Inspection:</strong> {task.workflow.inspection.note}</p>}
-      {task.workflow?.history?.length>0&&<details><summary>Department decisions</summary>
-        <ul>{task.workflow.history.map((event,index)=><li key={index}>{event.label} · {event.by}{event.note?' · '+event.note:''}</li>)}</ul>
-      </details>}
-      {(task.evidence?.internalReport||task.evidence?.draftReply)&&<section className="auth-note"><strong>ATR for the nodal officer:</strong> {task.evidence.internalReport||task.evidence.draftReply}
-        <p><strong>Outcome:</strong> {task.evidence.outcome==='reasoned-rejection'?'Reasoned rejection':'Corrective action completed'}</p>
-        <p><strong>Action taken:</strong> {task.evidence.note}</p>
-        {task.evidence.proofReference&&<p><strong>Proof reference:</strong> {task.evidence.proofReference}</p>}
-        {task.evidence.proofUrl&&<a href={task.evidence.proofUrl} rel="noreferrer" target="_blank">Open evidence link</a>}
-      </section>}
-      {task.evidence?.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
-        href={'/api/department/evidence/'+encodeURIComponent(task.evidence.attachmentId)}>View completion photo</a>}
-      <Activity task={task}/>
-      {task.caseStatus==='In Progress'&&task.status!=='Verified'&&<Link className="btn primary" to={workLink('form')}>Go to form</Link>}
-    </section>}
-    {view==='form'&&<section className={duty==='field'?'department-form-view field-form-view':'department-form-view'}>
-      {duty==='field'&&<span className="work-priority department-stage">Field officer record</span>}
-      {stage==='atr'&&<p className="auth-note"><strong>Field findings:</strong> {task.evidence?.note}</p>}
-      <WorkflowControls key={stage} task={task} duty={duty} onUpdate={onUpdate}/>
-      {canEdit&&<form className="work-form" onSubmit={submit}>
-        <h3>Post a department update</h3>
-        <div className="inline-actions">
-          <button type="button" className={'btn '+(action==='progress'?'primary':'outline')} onClick={()=>setAction('progress')}>Record progress</button>
-          <button type="button" className={'btn '+(action==='submit'?'primary':'outline')} onClick={()=>setAction('submit')}>Prepare ATR</button>
-        </div>
-        <input type="hidden" name="action" value={action}/>
-        <div className="work-form-row">
-          <label>Work location<input name="location" defaultValue={task.location??''} maxLength={160} required placeholder="Street, ward or site"/></label>
-          <label>Date work took place<input name="workDate" type="date" required/></label>
-        </div>
-        <label>{action==='submit'?'Work completed':'Work done so far'}<textarea name="note" value={findings} onChange={event=>setFindings(event.target.value)} rows={3} minLength={8} maxLength={600} required/></label>
-        <label>Next step or blocker<textarea name="nextStep" rows={2} maxLength={400} required={action==='progress'}/></label>
-        <fieldset><legend>{action==='submit'?'Completion proof':'Supporting evidence (optional)'}</legend>
-          {action==='submit'&&<>
-            <label>Field outcome<select name="outcome" required><option value="">Select outcome</option>
-              <option value="resolved">Corrective action completed</option>
-              <option value="reasoned-rejection">Reasoned rejection</option>
-            </select></label>
-            <label>Internal report to the nodal officer<textarea name="internalReport" value={report} onChange={event=>setReport(event.target.value)}
-              rows={4} minLength={10} maxLength={700} required/></label>
-            <button type="button" className="btn outline" disabled={aiBusy||findings.trim().length<8}
-              onClick={draftATR}>{aiBusy?'Drafting…':'Draft internal ATR with AI'}</button>
-            <p>Attach a photo or supply a proof reference or HTTPS link.</p>
-            <label>Completion photo (up to 1 MB)<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/></label>
-          </>}
-          <div className="work-form-row">
-            <label>Photo, report or inspection reference<input name="proofReference" maxLength={160} placeholder="Inspection report number"/></label>
-            <label>HTTPS link to proof<input type="url" name="proofUrl" maxLength={1500} placeholder="https://"/></label>
-          </div>
-        </fieldset>
-        <ErrorNote message={error}/>
-        <button type="submit" className="btn primary" disabled={busy}>{busy?'Saving…':action==='submit'?'Send ATR for nodal review':'Post progress'}</button>
-      </form>}
-      <DepartmentQuestions task={task} reference={task.caseReference} role="department" open={task.caseStatus==='In Progress'}
-        onChange={questions=>onUpdate({...task,questions})}/>
-    </section>}
+    <div className="task-actions">
+      <button type="button" className="btn primary" onClick={()=>setView('details')}>View open case</button>
+      {actionable&&<button type="button" className="btn outline" onClick={()=>setView('form')}>Take action</button>}
+    </div>
+    {view&&<WorkDialog title={viewTitles[view]} subtitle={task.caseReference+' · '+task.title}
+      onClose={()=>setView(null)}>
+      <div className="dialog-tabs">
+        <button type="button" className={'btn '+(view==='details'?'primary':'outline')} onClick={()=>setView('details')}>Case details</button>
+        {escalationCount>0&&<button type="button" className={'btn '+(view==='escalation'?'primary':'outline')} onClick={()=>setView('escalation')}>Escalations ({escalationCount})</button>}
+        {actionable&&<button type="button" className={'btn '+(view==='form'?'primary':'outline')} onClick={()=>setView('form')}>Take action</button>}
+      </div>
+      {view==='details'&&detailsBody}
+      {view==='escalation'&&<EscalationPanel task={task} onUpdate={onUpdate}/>}
+      {view==='form'&&formBody}
+    </WorkDialog>}
   </article>;
-
 }
 
 function WorkloadCharts({tasks,duty}){
@@ -352,7 +410,6 @@ export default function DepartmentWorkspace(){
   const [error,setError]=useState('');
   const navigate=useNavigate();
   const section=useLocation().pathname.split('/')[2]||'overview';
-  const [params]=useSearchParams();
   const [revision,setRevision]=useState(0);
   const [status,setStatus]=useState('');
   const [priority,setPriority]=useState('');
@@ -382,6 +439,7 @@ export default function DepartmentWorkspace(){
     const timer=setInterval(()=>{if(!document.hidden)load();},20000);
     return ()=>{active=false;clearInterval(timer);};
   },[revision]);
+
   async function logout(){
     try{await api('/department/logout',{});navigate('/login?role=department',{replace:true});}
     catch(err){setError(err.message);}
@@ -389,6 +447,7 @@ export default function DepartmentWorkspace(){
   if(loading)return <main className="waiting" role="status">Opening department workspace…</main>;
   if(!account)return error?<main className="waiting"><ErrorNote message={error}/></main>:
     <Navigate to="/login?role=department" replace/>;
+
   const states=['Assigned','In Progress','Returned','Awaiting verification','Verified'];
   const statusOf=task=>task.evidence?.demo&&task.status==='Awaiting verification'?'Assigned':task.status;
   const sectionTasks=tasks.filter(task=>{
@@ -400,30 +459,31 @@ export default function DepartmentWorkspace(){
     return true;
   });
   if(account.duty==='field'&&section==='escalations')return <Navigate to="/department" replace/>;
-  const selected=tasks.find(task=>task.id===params.get('task')&&task.caseReference===params.get('case'));
   const filtered=sectionTasks.filter(task=>(!status||statusOf(task)===status)&&(!priority||task.priority===priority)
     &&[task.title,task.caseReference,task.location].some(value=>value?.toLowerCase().includes(query.trim().toLowerCase())));
   const ordered=[...filtered].sort((a,b)=>priorities.indexOf(a.priority)-priorities.indexOf(b.priority)||oldestFirst(a,b));
   const renderTask=task=><DepartmentTask key={task.caseReference+task.id} task={task} duty={account.duty} showEscalations={section==='escalations'}
     onUpdate={updated=>setTasks(rows=>rows.map(row=>row.id===updated.id&&row.caseReference===updated.caseReference?updated:row))}/>;
+
   return <Portal user={account} logout={logout} workspace={account.department} accountLabel="Department officer"
     root="/department" navigation={account.duty==='field'?navigation.filter(([path])=>!['/department/intake','/department/escalations'].includes(path)):navigation} navigationLabel="Department navigation">
     <Heading title={navigation.find(([path])=>path==='/department'+(section==='overview'?'':'/'+section))?.[1]||'Department workspace'}
       subtitle={account.duty==='field'?'Field officer workspace':'Departmental nodal desk'}
       action={<button type="button" className="btn outline" onClick={()=>setRevision(value=>value+1)}>Refresh tasks and messages</button>}/>
     <ErrorNote message={error}/>
-    {section==='overview'?<WorkloadCharts tasks={tasks} duty={account.duty}/>:selected?renderTask(selected):<>
-    <section className="card panel department-queue-filters" aria-label="Filter assigned work">
-      <label>Search tasks<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Case, location or task"/></label>
-      <label>Status<select value={status} onChange={event=>setStatus(event.target.value)}>
-        <option value="">All statuses</option>{states.map(value=><option key={value}>{value}</option>)}
-      </select></label>
-      <label>Priority<select value={priority} onChange={event=>setPriority(event.target.value)}>
-        <option value="">All priorities</option>{priorities.map(value=><option key={value}>{value}</option>)}
-      </select></label>
-    </section>
-    <section className="department-queue" aria-label="Department tasks">
-      {ordered.length?ordered.map(renderTask):<p>{sectionTasks.length?'No tasks match these filters.':'No tasks in this section now.'}</p>}
-    </section></>}
+    {section==='overview'?<WorkloadCharts tasks={tasks} duty={account.duty}/>:<>
+      <section className="card panel department-queue-filters" aria-label="Filter assigned work">
+        <label>Search tasks<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Case, location or task"/></label>
+        <label>Status<select value={status} onChange={event=>setStatus(event.target.value)}>
+          <option value="">All statuses</option>{states.map(value=><option key={value}>{value}</option>)}
+        </select></label>
+        <label>Priority<select value={priority} onChange={event=>setPriority(event.target.value)}>
+          <option value="">All priorities</option>{priorities.map(value=><option key={value}>{value}</option>)}
+        </select></label>
+      </section>
+      <section className="department-queue" aria-label="Department tasks">
+        {ordered.length?ordered.map(renderTask):<p>{sectionTasks.length?'No tasks match these filters.':'No tasks in this section now.'}</p>}
+      </section>
+    </>}
   </Portal>;
 }
