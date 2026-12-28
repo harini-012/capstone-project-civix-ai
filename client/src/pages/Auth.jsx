@@ -109,6 +109,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
 
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
+    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':field?'Field officer sign-in':department?'Department officer sign-in':'Sign in to CIVIX AI'}</h1>
     <p>{register ? 'Create an account to submit reports and follow their progress.' : staff ? 'Use your assigned staff account.' : 'Sign in with your registered email to manage your complaints.'}</p>
     {!register&&<label className="auth-role">Account role
       <select value={officer?'officer':field?'field':department?'department':'citizen'} disabled={busy} onChange={event=>{
@@ -132,7 +133,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
       <ErrorNote message={error}/><button className="btn primary wide" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'} <ArrowRight size={17}/></button>
     </form>
     {register
-      ? <div><p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p><Link to="/login?role=field">Field officer sign-in</Link></div>
+      ? <div><p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p></div>
       : !staff && <div className="auth-help">
           <Link className="btn outline wide" to="/forgot-password">Forgot password?</Link>
           <p>Use your saved recovery code to set a new CIVIX AI password.</p>
