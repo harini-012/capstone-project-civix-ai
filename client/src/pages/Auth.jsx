@@ -109,7 +109,6 @@ function Auth({mode,onLogin,onOfficerLogin}) {
 
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
-    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':field?'Field officer sign-in':department?'Department officer sign-in':'Sign in to CIVIX AI'}</h1>
     <p>{register ? 'Create an account to submit reports and follow their progress.' : staff ? 'Use your assigned staff account.' : 'Sign in with your registered email to manage your complaints.'}</p>
     {!register&&<label className="auth-role">Account role
       <select value={officer?'officer':field?'field':department?'department':'citizen'} disabled={busy} onChange={event=>{
