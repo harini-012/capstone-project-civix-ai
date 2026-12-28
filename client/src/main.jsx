@@ -28,7 +28,7 @@ import Officer from './pages/Officer';
 import DepartmentWorkspace from './pages/DepartmentWorkspace';
 import './style.css';
 import './gov.css';
-
+import './staff-ui.css';
 function App() {
   const [user, setUser] = useState(null);
   const [officer, setOfficer] = useState(null);

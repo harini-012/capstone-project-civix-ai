@@ -10,7 +10,7 @@ import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
 import ClarificationHistory from '../ClarificationHistory';
 import {DepartmentBoard,DepartmentDetail} from './DepartmentMonitor';
-
+import {KpiCard,DonutChart,BarChart,StackedBars,palette,priorityColors} from '../staff-charts';
 const request=(path,data)=>api('/officer'+path,data);
 const endpoint=(type,ref)=>'/'+type+'/'+encodeURIComponent(ref);
 
@@ -33,44 +33,45 @@ function Content({result,children}){
 
 function Overview(){
   const result=useOfficerData('/dashboard');
-  const [snapshot,setSnapshot]=useState(false);
   const cases=useOfficerData('/workload');
-  return <><Heading title="Grievance workspace" subtitle="Review incoming reports, oversee department work, and verify completed cases."/>
-    <Content result={result}>{data=><><div className="command-cards">
-      <article className="command-card command-hero"><FolderOpen size={24} aria-hidden="true"/>
-        <div><p>Active cases</p><strong>{data.open}</strong></div>
-        <h2>Department work at a glance</h2>
-        <p>See priority levels, progress and work awaiting verification.</p>
-        <button className="btn" onClick={()=>setSnapshot(true)}>View workload</button>
-      </article>
-      <div className="command-side">
-        <Link className="command-card" to="/officer/complaints"><ClipboardList size={21} aria-hidden="true"/>
-          <div><h2>Incoming reports</h2><p>Review new complaints</p></div><strong>{data.newReports}</strong></Link>
-        <Link className="command-card" to="/officer/verification"><ShieldCheck size={21} aria-hidden="true"/>
-          <div><h2>Evidence to verify</h2><p>Inspect completed work</p></div><strong>{data.waiting}</strong></Link>
+  const departments=useOfficerData('/departments');
+  const departmentStatuses=[
+    {label:'Assigned',key:'Assigned',color:palette.yellow},
+    {label:'In progress',key:'In Progress',color:palette.ink},
+    {label:'Returned',key:'Returned',color:palette.red},
+    {label:'To verify',key:'Awaiting verification',color:palette.sky},
+    {label:'Verified',key:'Verified',color:palette.green},
+  ];
+  return <>
+    <Heading title="Grievance workspace" subtitle="Review incoming reports, oversee department work, and verify completed cases."/>
+    <Content result={result}>{data=><div className="staff-overview">
+      <div className="kpi-grid">
+        <KpiCard label="Active cases" value={data.open} hint="Cases in progress" to="/officer/cases"/>
+        <KpiCard label="Incoming reports" value={data.newReports} hint="Waiting for your review" tone="accent" to="/officer/complaints"/>
+        <KpiCard label="Evidence to verify" value={data.waiting} hint="Completed work to check" tone="sage" to="/officer/verification"/>
+        <KpiCard label="Waiting for citizen" value={data.clarificationWaiting??0}
+          hint={(data.clarificationReplied??0)+' replies to review'} tone="danger" to="/officer/complaints?status=clarification-waiting"/>
       </div>
-    </div>
-    {snapshot&&<WorkDialog title="Department workload" subtitle="Open cases by priority" onClose={()=>setSnapshot(false)}>
-      <Content result={cases}>{rows=>priorities.map(priority=>{
-        const open=rows.filter(row=>normalizePriority(row.priority)===priority);
-        return <section className="workload-group" key={priority}><Priority value={priority}/>
-          <span>{open.length} cases</span>
-          {open.map(row=><Link key={row.reference} to={'/officer'+endpoint('cases',row.reference)}>
-            <span>{row.title}</span><small>{row.verified} / {row.total} verified</small>
-          </Link>)}</section>;
-      })}</Content>
-    </WorkDialog>}
-    <section className="card panel officer-clarification-queue">
-      <h2>Clarification follow-up</h2>
-      <p>Check which reports need a citizen reply or are ready to route after a reply.</p>
-      <div className="inline-actions">
-        <Link className="btn outline" to="/officer/complaints?status=clarification-waiting">Waiting for reply ({data.clarificationWaiting??0})</Link>
-        <Link className="btn outline" to="/officer/complaints?status=clarification-replied">Replies to review ({data.clarificationReplied??0})</Link>
+      <div className="chart-grid">
+        <BarChart title="Work pipeline" subtitle="What needs action now" emptyText="Nothing is waiting for you."
+          items={[
+            {label:'Incoming reports',value:data.newReports??0,color:palette.yellow},
+            {label:'Evidence to verify',value:data.waiting??0,color:palette.green},
+            {label:'Waiting for citizen reply',value:data.clarificationWaiting??0,color:palette.slate},
+            {label:'Citizen replies to review',value:data.clarificationReplied??0,color:palette.ink},
+          ]}/>
+        <Content result={cases}>{rows=><DonutChart title="Open cases by priority" subtitle="Department work by urgency"
+          centerValue={rows.length} centerLabel="open cases" emptyText="No open cases."
+          segments={priorities.map(value=>({label:value,color:priorityColors[value]??palette.slate,
+            value:rows.filter(row=>normalizePriority(row.priority)===value).length}))}/>}</Content>
       </div>
-    </section></>}</Content>
+      <Content result={departments}>{rows=><StackedBars title="Department workload" subtitle="Tasks by status for each department"
+        emptyText="No department assignments yet."
+        legend={departmentStatuses.map(({label,color})=>({label,color}))}
+        rows={rows.map(row=>({label:row.name,segments:departmentStatuses.map(({label,key,color})=>({label,color,value:row.counts?.[key]??0}))}))}/>}</Content>
+    </div>}</Content>
   </>;
 }
-
 function Listing({type}){
   const internal=type==='internal';
   const result=useOfficerData(internal?'/complaints?scope=internal':'/'+type);

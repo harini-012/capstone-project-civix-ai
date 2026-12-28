@@ -12,7 +12,10 @@ function Portal({
   user, logout, children, workspace='Citizen workspace', accountLabel='Citizen account',
   root='/citizen', navigation=navItems, navigationLabel='Citizen navigation',
 }) {
-  return <div className={root==='/officer'?'portal officer-shell':'portal'}>
+  const classes=['portal'];
+  if(root!=='/citizen')classes.push('staff-ui');
+  if(root==='/officer')classes.push('officer-shell');
+  return <div className={classes.join(' ')}>
     <header className="subnav">
       <div className="subnav-top">
       <div className="subnav-left">

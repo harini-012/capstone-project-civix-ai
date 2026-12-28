@@ -7,7 +7,7 @@ import {Link,Navigate,useLocation,useNavigate,useSearchParams} from 'react-route
 import {ClipboardList,LayoutDashboard,Bell,ShieldCheck,MapPin} from 'lucide-react';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
-
+import {KpiCard,DonutChart,BarChart,StackedBars,palette,priorityColors} from '../staff-charts';
 const navigation=[
   ['/department','Overview',LayoutDashboard],
   ['/department/intake','Nodal inbox',ClipboardList],
@@ -302,37 +302,46 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
 
 function WorkloadCharts({tasks,duty}){
   const field=duty==='field';
-  const stages=field?[
-    ['To inspect',task=>departmentStage(task)==='field'],
-    ['Corrective action',task=>departmentStage(task)==='inspected'],
-    ['ATR in review',task=>departmentStage(task)==='atr'],
-    ['Verified',task=>task.status==='Verified'],
+  const verified=tasks.filter(task=>task.status==='Verified');
+  const open=tasks.filter(task=>task.status!=='Verified');
+  const overdue=open.filter(task=>task.caseStatus==='In Progress'&&task.slaDueAt&&+new Date(task.slaDueAt)<Date.now());
+  const escalated=open.filter(task=>task.escalations?.length>0);
+  const groups=field?[
+    ['To inspect',palette.yellow,task=>departmentStage(task)==='field'],
+    ['Corrective action',palette.slate,task=>departmentStage(task)==='inspected'],
+    ['ATR in review',palette.ink,task=>departmentStage(task)==='atr'],
+    ['Verified',palette.green,task=>task.status==='Verified'],
   ]:[
-    ['Nodal inbox',task=>['intake','accepted','reroute'].includes(departmentStage(task))],
-    ['Field work',task=>['field','inspected'].includes(departmentStage(task))],
-    ['ATR review',task=>departmentStage(task)==='atr'],
-    ['Escalations',task=>task.escalations?.length>0],
+    ['Nodal inbox',palette.yellow,task=>['intake','accepted','reroute'].includes(departmentStage(task))],
+    ['Field work',palette.slate,task=>['field','inspected'].includes(departmentStage(task))],
+    ['ATR review',palette.ink,task=>departmentStage(task)==='atr'],
+    ['Verified',palette.green,task=>task.status==='Verified'],
   ];
-  const prioritiesChart=priorities.map(value=>[value,task=>task.priority===value]);
-  function chart(title,groups){
-    return <section className="card panel department-bar-chart" aria-label={title}>
-      <h2>{title}</h2>
-      {groups.map(([label,matches])=>{
-        const count=tasks.filter(matches).length;
-        return <div className="department-bar-row" key={label} data-tone={label.toLowerCase()}>
-          <span>{label}</span><progress value={count} max={Math.max(1,tasks.length)} aria-label={label}/><strong>{count}</strong>
-        </div>;
-      })}
-    </section>;
-  }
-  return <div className="department-overview">
-    <section className="card panel department-overview-heading">
-      <h2>{field?'My field workload':'Department workload'}</h2>
-      <p><strong>{tasks.length}</strong> total · <strong>{tasks.filter(row=>row.status==='Verified').length}</strong> verified · <strong>
-        {tasks.filter(row=>row.caseStatus==='In Progress'&&row.status!=='Verified'&&row.slaDueAt&&+new Date(row.slaDueAt)<Date.now()).length}
-      </strong> overdue</p>
+  return <div className="staff-overview">
+    <div className="kpi-grid">
+      <KpiCard label={field?'My assigned tasks':'Department tasks'} value={tasks.length} hint={open.length+' still open'} tone="neutral"/>
+      <KpiCard label="Verified" value={verified.length} hint="Accepted by the grievance officer" tone="sage"/>
+      <KpiCard label="Escalations" value={escalated.length} hint="Open tasks with officer escalations" tone="accent"/>
+      <KpiCard label="Overdue" value={overdue.length} hint="Past the department SLA target" tone="danger"/>
+    </div>
+    <div className="chart-grid">
+      <DonutChart title={field?'My work by stage':'Work by queue'} subtitle="Where each task sits right now"
+        centerValue={open.length} centerLabel="open" emptyText="No tasks assigned yet."
+        segments={groups.map(([label,color,match])=>({label,color,value:tasks.filter(match).length}))}/>
+      <BarChart title="Priority breakdown" subtitle="All assigned tasks by priority" emptyText="No tasks assigned yet."
+        items={priorities.map(value=>({label:value,color:priorityColors[value]??palette.slate,value:tasks.filter(task=>task.priority===value).length}))}/>
+    </div>
+    <StackedBars title="Priority by stage" subtitle="How urgent the work is at each stage" emptyText="No tasks assigned yet."
+      legend={priorities.map(value=>({label:value,color:priorityColors[value]??palette.slate}))}
+      rows={groups.map(([label,,match])=>({label,segments:priorities.map(value=>({label:value,color:priorityColors[value]??palette.slate,
+        value:tasks.filter(task=>match(task)&&task.priority===value).length}))}))}/>
+    <section className="chart-card">
+      <header className="chart-head"><h2>Needs attention</h2><p>Open tasks past their department target date</p></header>
+      {overdue.length?<ul className="attention-list">{overdue.slice(0,6).map(task=><li key={task.caseReference+task.id} data-priority={task.priority}>
+        <div><strong>{task.title}</strong><small>{task.caseReference} · {task.caseTitle}</small></div>
+        <span className="overdue-chip">Due {date(task.slaDueAt)}</span>
+      </li>)}</ul>:<p className="chart-empty">No overdue tasks. Everything is on schedule.</p>}
     </section>
-    <div className="department-overview-grid">{chart(field?'My work by stage':'Work by queue',stages)}{chart('Priority breakdown',prioritiesChart)}</div>
   </div>;
 }
 
