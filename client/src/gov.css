@@ -254,3 +254,17 @@ input:hover,textarea:hover,select:hover{border-color:var(--yellow)}
   .department-directory-row dl { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .department-directory-row .btn { justify-self:start; }
 }
+
+/* Department overview and stage actions */
+.department-overview { display:grid; gap:16px; }
+.department-overview .card.panel { margin:0; }
+.department-overview-heading h2 { margin:0 0 6px; }
+.department-overview-heading p { margin:0; }
+.department-overview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:14px; }
+.department-overview-grid article { display:grid; gap:12px; align-content:start; }
+.department-overview-grid article > div { display:flex; align-items:center; gap:8px; }
+.department-overview-grid h3 { margin:0; }
+.department-overview-grid strong { margin-inline-start:auto; }
+.department-overview-grid .btn { justify-self:start; }
+.department-action-form { margin-top:12px; }
+.department-action-form > .btn + .btn { margin-inline-start:8px; }

@@ -41,6 +41,10 @@ export function EscalationDetails({entry}){
       {entry.requestedAction&&<div><dt>Requested action</dt><dd>{entry.requestedAction}</dd></div>}
     </dl>}
     <p className="preserve">{entry.message}</p>
+    {entry.replies?.map((reply,index)=><div className="question-answer" key={index}>
+      <strong>{reply.authorName} · Department reply</strong><small> {date(reply.at)}</small>
+      <p className="preserve">{reply.message}</p>
+    </div>)}
   </>;
 }
 

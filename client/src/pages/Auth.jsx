@@ -11,7 +11,8 @@ function Auth({mode,onLogin,onOfficerLogin}) {
   const navigate=useNavigate();
   const [params,setParams]=useSearchParams();
   const officer=!register && params.get('role')==='officer';
-  const department=!register && params.get('role')==='department';
+  const field=!register && params.get('role')==='field';
+  const department=field||(!register && params.get('role')==='department');
   const staff=officer||department;
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -41,8 +42,8 @@ function Auth({mode,onLogin,onOfficerLogin}) {
     try {
       const credentials=Object.fromEntries(new FormData(event.currentTarget));
       if(department){
-        await api('/department/login',credentials);
-        navigate('/department',{replace:true});
+        await api('/department/login',{...credentials,duty:field?'field':'nodal'});
+        navigate(field?'/department/field':'/department',{replace:true});
         return;
       }
       if(officer){
@@ -108,10 +109,10 @@ function Auth({mode,onLogin,onOfficerLogin}) {
 
   return <main className="auth-wrap"><div className="card auth">
     <span className="icon"><ShieldCheck size={23}/></span>
-    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':department?'Department officer sign-in':'Sign in to CIVIX AI'}</h1>
+    <h1>{register?'Create a citizen account':officer?'Grievance officer sign-in':field?'Field officer sign-in':department?'Department officer sign-in':'Sign in to CIVIX AI'}</h1>
     <p>{register ? 'Create an account to submit reports and follow their progress.' : staff ? 'Use your assigned staff account.' : 'Sign in with your registered email to manage your complaints.'}</p>
     {!register&&<label className="auth-role">Account role
-      <select value={officer?'officer':department?'department':'citizen'} disabled={busy} onChange={event=>{
+      <select value={officer?'officer':field?'field':department?'department':'citizen'} disabled={busy} onChange={event=>{
         setError('');
         const next=new URLSearchParams(params);
         if(event.target.value!=='citizen')next.set('role',event.target.value);
@@ -120,10 +121,11 @@ function Auth({mode,onLogin,onOfficerLogin}) {
       }}>
         <option value="citizen">Citizen</option>
         <option value="officer">Public Grievance Officer</option>
-        <option value="department">Department Officer</option>
+        <option value="department">Department Nodal Officer</option>
+        <option value="field">Field Officer</option>
       </select>
     </label>}
-    <form key={officer?'officer':department?'department':'citizen'} onSubmit={submit}>
+    <form key={officer?'officer':field?'field':department?'department':'citizen'} onSubmit={submit}>
       {register&&<label>Full name<input name="name" minLength={2} maxLength={80} autoComplete="name" required/></label>}
       {department&&<DepartmentPicker disabled={busy}/>}
       <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
@@ -131,7 +133,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
       <ErrorNote message={error}/><button className="btn primary wide" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'} <ArrowRight size={17}/></button>
     </form>
     {register
-      ? <p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p>
+      ? <div><p className="auth-note">After registering, save the recovery code shown on the next screen. You will only need it if you forget your password.</p><Link to="/login?role=field">Field officer sign-in</Link></div>
       : !staff && <div className="auth-help">
           <Link className="btn outline wide" to="/forgot-password">Forgot password?</Link>
           <p>Use your saved recovery code to set a new CIVIX AI password.</p>

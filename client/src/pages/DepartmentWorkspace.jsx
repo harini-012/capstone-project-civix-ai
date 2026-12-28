@@ -3,7 +3,7 @@ import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities} from '../../../shared/priority.js';
 import {Activity,EscalationDetails,WorkDialog} from '../CaseActivity';
 import React,{useEffect,useState} from 'react';
-import {Navigate,useLocation,useNavigate} from 'react-router-dom';
+import {Link,Navigate,useLocation,useNavigate} from 'react-router-dom';
 import {ClipboardList,LayoutDashboard,Bell,ShieldCheck,MapPin} from 'lucide-react';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
@@ -77,7 +77,7 @@ function TaskContext({task}){
 
 function WorkflowControls({task,duty,onUpdate}){
   const stage=departmentStage(task);
-  const [action,setAction]=useState('');
+  const [action,setAction]=useState(stage==='accepted'?'assign':'');
   const [options,setOptions]=useState([]);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -101,11 +101,9 @@ function WorkflowControls({task,duty,onUpdate}){
       .catch(err=>{if(active)setError(err.message);});
     return ()=>{active=false;};
   },[action,task.caseReference,task.id]);
-  async function submit(event){
-    event.preventDefault();
+  async function run(action,data={}){
     setBusy(true);setError('');setNotice('');
     try{
-      const data=Object.fromEntries(new FormData(event.currentTarget));
       const result=await api(updatesPath(task).replace(/progress$/,'workflow'),{action,...data});
       if(result.id)onUpdate({...result,location:task.location});
       setNotice(result.id?'Workflow updated.':'Request sent. Reopen the work record to check the reply.');
@@ -116,11 +114,25 @@ function WorkflowControls({task,duty,onUpdate}){
   if(task.caseStatus!=='In Progress'||task.status==='Verified')return null;
   const available=choices[stage]??[];
   return <section className="department-workflow-controls">
-    <h3>Next action</h3>
-    {available.length?<label>Choose action<select value={action} onChange={event=>{setAction(event.target.value);setNotice('');setError('');}}>
-      <option value="">Select an action</option>{available.map(([value,label])=><option key={value} value={value}>{label}</option>)}
-    </select></label>:<p>{stage==='reroute'?'Waiting for the Grievance Officer to reroute the case.':workflowLabels[stage]}</p>}
-    {action&&<form className="work-form" onSubmit={submit}>
+    <h3>{stage==='accepted'?'Jurisdiction accepted. Assign the field officer next.':'Next action'}</h3>
+    <p>{{
+      intake:'Confirm this issue belongs to your department to unlock field assignment.',
+      field:'Record the site or records inspection before posting work progress.',
+      inspected:'Record progress or prepare the Action Taken Report below.',
+      atr:'Review the submitted proof and draft reply, then approve or return the ATR.',
+      reroute:'Waiting for the Grievance Officer to reroute the case.',
+      verification:'Waiting for final grievance verification.',
+    }[stage]}</p>
+    <div className="inline-actions">
+      {available.map(([value,label],index)=><button key={value} type="button" className={'btn '+(index===0?'primary':'outline')}
+        disabled={busy} aria-expanded={value==='accept'?undefined:action===value}
+        onClick={()=>{setError('');setNotice('');if(value==='accept')run(value);else setAction(value);}}>
+        {label}
+      </button>)}
+    </div>
+    {action&&<form className="work-form department-action-form" onSubmit={event=>{
+      event.preventDefault();run(action,Object.fromEntries(new FormData(event.currentTarget)));
+    }}>
       {action==='assign'&&<label>Available field officer<select name="worker" required defaultValue="">
         <option value="">Choose a field officer</option>{options.map(row=><option key={row.id} value={row.id}>{row.name}{row.unit?' · '+row.unit:''}</option>)}
       </select>{!options.length&&<small>No available workers are listed. Ask the administrator to provision a field officer.</small>}</label>}
@@ -131,7 +143,8 @@ function WorkflowControls({task,duty,onUpdate}){
         <textarea name="note" rows={3} minLength={['clarify','feedback'].includes(action)?10:8}
           maxLength={['clarify','feedback'].includes(action)?400:700} required/>
       </label>}
-      <button className="btn primary" disabled={busy}>{busy?'Saving…':available.find(([value])=>value===action)?.[1]||'Save'}</button>
+      <button className="btn primary" disabled={busy}>{busy?'Saving…':action==='assign'?'Confirm assignment':'Save and continue'}</button>
+      <button type="button" className="btn outline" disabled={busy} onClick={()=>setAction('')}>Cancel</button>
     </form>}
     <ErrorNote message={error}/>{notice&&<p role="status">{notice}</p>}
   </section>;
@@ -143,6 +156,16 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
+  const [replyTo,setReplyTo]=useState(null);
+  async function replyToEscalation(event,entry){
+    event.preventDefault();setBusy(true);setError('');
+    try{
+      const message=new FormData(event.currentTarget).get('message');
+      const updated=await api(updatesPath(task).replace(/progress$/,'escalation-reply'),{message,since:entry.since});
+      onUpdate({...updated,location:task.location});setReplyTo(null);setNotice('Reply sent to the grievance officer.');
+    }catch(err){setError(err.message);}
+    finally{setBusy(false);}
+  }
   async function submit(event){
     event.preventDefault();
     const form=event.currentTarget;
@@ -152,7 +175,7 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
       const attachment=photo?.size?await encodeEvidence(photo):undefined;
       const updated=await api(updatesPath(task),{...fields,attachment});
       onUpdate({...updated,location:task.location});
-      setNotice(updated.status==='Awaiting verification'?'ATR sent to the nodal officer.':'Progress saved.');
+      setNotice(departmentStage(updated)==='atr'?'ATR sent to the nodal officer.':'Progress saved.');
       form.reset();
       setOpen(false);
     } catch(err){setError(err.message);}
@@ -167,7 +190,7 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
   return <article className="card panel department-task work-task" data-priority={task.priority}>
     <small>{task.caseReference} · {task.caseTitle}</small>
     <h2>{task.title}</h2>
-    <div className="inline-actions"><span className="work-priority">{workflowLabels[stage]}</span><Status value={replacesDemo?'Assigned':task.status}/></div>
+    <div className="inline-actions"><span className="work-priority">{workflowLabels[stage]}</span><Status value={stage==='intake'?'Awaiting acceptance':stage==='accepted'?'Unassigned':replacesDemo?'Unassigned':task.status}/></div>
     {task.workflow?.workerName&&<p><strong>Field officer:</strong> {task.workflow.workerName} · {task.workflow.unit}</p>}
     {task.slaDueAt&&<p><strong>Department SLA target:</strong> {date(task.slaDueAt)}
       {task.caseStatus==='In Progress'&&task.status!=='Verified'&&
@@ -182,15 +205,27 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
     {showEscalations&&task.escalations?.slice().reverse().map((entry,index)=><details key={index}>
       <summary>{entry.subject||'Officer escalation'} · {date(entry.at)}</summary>
       <EscalationDetails entry={entry}/>
+      {task.caseStatus==='In Progress'&&task.status!=='Verified'&&<div className="inline-actions">
+        <button type="button" className="btn primary" onClick={()=>{setReplyTo(entry.since);setError('');}}>Reply to escalation</button>
+        {canEdit&&<button type="button" className="btn outline" onClick={()=>{setAction('progress');setOpen(true);}}>Post work progress</button>}
+      </div>}
+      {replyTo===entry.since&&<form className="work-form department-action-form" onSubmit={event=>replyToEscalation(event,entry)}>
+        <label>Reply to grievance officer<textarea name="message" rows={3} minLength={8} maxLength={700} required/></label>
+        <ErrorNote message={error}/>
+        <button className="btn primary" disabled={busy}>Send reply</button>
+        <button type="button" className="btn outline" onClick={()=>setReplyTo(null)}>Cancel</button>
+      </form>}
     </details>)}
-    {task.returnReason&&<p className="inactivity-alert">Returned for correction by the Grievance Officer</p>}
+    {task.returnReason&&<p className="inactivity-alert">{stage==='reroute'?'Returned for rerouting':'Returned for correction'} · {task.returnReason}</p>}
     {notice&&<p className="success" role="status">{notice}</p>}
-    <div className="inline-actions">
-      <button type="button" className="btn outline" onClick={()=>setOpen(true)}>{canEdit?'Open work record':'View work record'}</button>
-    </div>
+    {!showEscalations&&<div className="inline-actions">
+      <button type="button" className="btn primary" onClick={()=>setOpen(true)}>
+        {stage==='intake'?'Review jurisdiction':stage==='accepted'?'Assign field officer':stage==='atr'?'Review ATR':canEdit?'Update work record':'Open work record'}
+      </button>
+    </div>}
     {open&&<WorkDialog title={task.title} subtitle={task.caseReference} onClose={()=>{setOpen(false);setError('');}}>
-      <TaskContext task={task}/>
       <WorkflowControls key={stage} task={task} duty={duty} onUpdate={onUpdate}/>
+      <TaskContext task={task}/>
       {task.workflow?.inspection&&<p className="auth-note"><strong>Inspection:</strong> {task.workflow.inspection.note}</p>}
       {task.workflow?.history?.length>0&&<details><summary>Department decisions</summary>
         <ul>{task.workflow.history.map((event,index)=><li key={index}>{event.label} · {event.by}{event.note?' · '+event.note:''}</li>)}</ul>
@@ -205,9 +240,11 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
         href={'/api/department/evidence/'+encodeURIComponent(task.evidence.attachmentId)}>View completion photo</a>}
       {canEdit&&<form className="work-form" onSubmit={submit}>
         <h3>Post a department update</h3>
-        <label>Update type<select name="action" value={action} onChange={event=>setAction(event.target.value)}>
-          <option value="progress">Record progress</option><option value="submit">Submit Action Taken Report</option>
-        </select></label>
+        <div className="inline-actions">
+          <button type="button" className={'btn '+(action==='progress'?'primary':'outline')} onClick={()=>setAction('progress')}>Record progress</button>
+          <button type="button" className={'btn '+(action==='submit'?'primary':'outline')} onClick={()=>setAction('submit')}>Prepare ATR</button>
+        </div>
+        <input type="hidden" name="action" value={action}/>
         <div className="work-form-row">
           <label>Work location<input name="location" defaultValue={task.location??''} maxLength={160} required placeholder="Street, ward or site"/></label>
           <label>Date work took place<input name="workDate" type="date" required/></label>
@@ -304,11 +341,31 @@ export default function DepartmentWorkspace(){
       subtitle={account.duty==='field'?'Field officer workspace':'Departmental nodal desk'}
       action={<button type="button" className="btn outline" onClick={()=>setRevision(value=>value+1)}>Refresh tasks and messages</button>}/>
     <ErrorNote message={error}/>
-    {section==='overview'&&<section className="metrics" aria-label="Department task totals">
-      {states.map(value=><div key={value} className="card metric"><span>{value}<strong>
-        {tasks.filter(task=>statusOf(task)===value).length}
-      </strong></span></div>)}
-    </section>}
+    {section==='overview'?<section className="department-overview">
+      <div className="card panel department-overview-heading">
+        <h2>Work at a glance</h2>
+        <p>{account.duty==='field'?'Open Field work to inspect an assignment or prepare an ATR.':
+          'Start in the Nodal inbox. Review jurisdiction, then assign an available field officer.'}</p>
+      </div>
+      <div className="department-overview-grid">
+        {navigation.filter(([path])=>path!=='/department'&&(account.duty!=='field'||path!=='/department/intake')).map(([path,label,Icon])=>{
+          const key=path.split('/').at(-1);
+          const count=tasks.filter(task=>{
+            const stage=departmentStage(task);
+            if(key==='intake')return ['intake','accepted','reroute'].includes(stage);
+            if(key==='field')return ['field','inspected'].includes(stage);
+            if(key==='review')return stage==='atr';
+            return task.escalations?.length>0;
+          }).length;
+          const description={intake:'Review jurisdiction and assign a worker',field:'Inspect the issue and record progress',
+            review:'Review proof and submit for final verification',escalations:'Read and reply to officer follow-ups'}[key];
+          return <article className="card panel" key={path}>
+            <div><Icon size={18} aria-hidden="true"/><h3>{label}</h3><strong>{count}</strong></div>
+            <p>{description}</p><Link className="btn outline" to={path}>Open {label.toLowerCase()}</Link>
+          </article>;
+        })}
+      </div>
+    </section>:<>
     <section className="card panel department-queue-filters" aria-label="Filter assigned work">
       <label>Search tasks<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Case, location or task"/></label>
       <label>Status<select value={status} onChange={event=>setStatus(event.target.value)}>
@@ -320,6 +377,6 @@ export default function DepartmentWorkspace(){
     </section>
     <section className="department-queue" aria-label="Department tasks">
       {ordered.length?ordered.map(renderTask):<p>{sectionTasks.length?'No tasks match these filters.':'No tasks in this section now.'}</p>}
-    </section>
+    </section></>}
   </Portal>;
 }

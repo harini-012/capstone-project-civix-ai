@@ -71,6 +71,7 @@ export function registerDepartmentPortal(app,db,cookie){
     const email=clean(req.body?.email).toLowerCase();
     const password=req.body?.password;
     const department=clean(req.body?.department);
+    const duty=clean(req.body?.duty);
     if(!departments.includes(department))return fail(res,400,'Choose your department.');
     if(!email||email.length>254||typeof password!=='string'||password.length>128){
       return fail(res,401,'Department, email or password is incorrect.');
@@ -81,6 +82,7 @@ export function registerDepartmentPortal(app,db,cookie){
     if(!user||!departments.includes(user.department)||expected.length!==actual.length||!timingSafeEqual(expected,actual)){
       return fail(res,401,'Department, email or password is incorrect.');
     }
+    if(duty&&duty!==(isField(user)?'field':'nodal'))return fail(res,403,'Choose the sign-in role assigned to this account.');
     const token=jwt.sign({version:user.sessionVersion??0},secret,{
       subject:String(user._id),audience:role,algorithm:'HS256',expiresIn:'8h'
     });
@@ -179,6 +181,28 @@ export function registerDepartmentPortal(app,db,cookie){
     },{arrayFilters:[{'task.id':task.id,'task.department':department},{'question.id':question.id}]});
     if(!result.modifiedCount)return fail(res,409,'The case changed. Refresh and try again.');
     res.json(answer);
+  });
+
+  app.post('/api/department/cases/:reference/tasks/:id/escalation-reply',authorize,writeLimit,async(req,res)=>{
+    const user=req.departmentOfficer;
+    const {reference,id}=req.params;
+    const message=clean(req.body?.message);
+    const since=clean(req.body?.since);
+    if(message.length<8||message.length>700)return fail(res,400,'Enter a reply of 8–700 characters.');
+    const item=await cases.findOne({reference,status:'In Progress',tasks:{$elemMatch:taskScope(id,user)}});
+    const task=item?.tasks.find(row=>belongsTo(row,id,user));
+    const escalation=task?.escalations?.find(row=>row.since===since&&row.department===user.department);
+    if(!escalation||task.status==='Verified')return fail(res,404,'Open escalation not found.');
+    if((escalation.replies??[]).length>=20)return fail(res,409,'This escalation reached its reply limit.');
+    const reply={message,authorName:user.name,at:new Date()};
+    const updated={...task,escalations:task.escalations.map(entry=>entry===escalation?
+      {...entry,replies:[...(entry.replies??[]),reply]}:entry)};
+    const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},{
+      $set:{tasks:item.tasks.map(row=>row.id===id?updated:row)},$inc:{revision:1},
+      $push:{timeline:{label:'Department replied to a grievance officer follow-up',at:reply.at}}
+    });
+    if(!result.modifiedCount)return fail(res,409,'The case changed. Refresh and retry.');
+    res.json(publicTask(item,updated,user));
   });
 
   app.get('/api/department/workers',authorize,async(req,res)=>{
