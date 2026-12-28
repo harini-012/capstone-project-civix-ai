@@ -500,8 +500,8 @@ export async function installOfficer(app, db, cookie) {
         .sort((a,b)=>new Date(a.at)-new Date(b.at));
       return {...report,caseReference:item.reference,status:item.status,timeline,
         tasks:item.tasks.map(({title,department,status,evidence})=>({title,department,status,
-          ...(item.status==='Resolved'&&status==='Verified'&&evidence?.draftReply?
-            {officialReply:evidence.draftReply,outcome:evidence.outcome}:{})}))};
+          ...(item.status==='Resolved'&&status==='Verified'&&(evidence?.citizenReply||evidence?.draftReply)?
+            {officialReply:evidence.citizenReply||evidence.draftReply,outcome:evidence.outcome}:{})}))};
     });
   };
 }

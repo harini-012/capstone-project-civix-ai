@@ -268,3 +268,17 @@ input:hover,textarea:hover,select:hover{border-color:var(--yellow)}
 .department-overview-grid .btn { justify-self:start; }
 .department-action-form { margin-top:12px; }
 .department-action-form > .btn + .btn { margin-inline-start:8px; }
+
+/* Department charts and dedicated record views */
+.work-priority.department-stage { inline-size:auto; max-inline-size:100%; white-space:normal; text-align:start; }
+.department-detail-view,.department-form-view { display:grid; gap:14px; min-width:0; }
+.department-detail-view > .btn,.department-form-view > .btn { justify-self:start; }
+.department-form-view { border-top:1px solid var(--line); padding-block-start:14px; max-width:780px; }
+.field-form-view { border-inline-start:3px solid var(--accent); padding-inline-start:clamp(10px,2vw,20px); }
+.field-form-view > .department-stage { justify-self:start; }
+.department-bar-chart h2 { font-size:1rem; margin:0 0 14px; }
+.department-bar-row { display:grid; grid-template-columns:minmax(90px,1fr) minmax(0,1.6fr) 2rem; gap:8px; align-items:center; margin:10px 0; }
+.department-bar-row progress { width:100%; height:12px; accent-color:var(--accent); }
+.department-bar-row[data-tone="high"] progress { accent-color:#a13c35; }
+.department-bar-row[data-tone="low"] progress { accent-color:#3d7952; }
+.department-bar-row strong { justify-self:end; }

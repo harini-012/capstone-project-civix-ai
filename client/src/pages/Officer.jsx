@@ -556,10 +556,10 @@ function VerifyTask(){
         <h2>Completion evidence</h2>
         <p><strong>Department</strong> · {task.department}</p>
         <WorkDetails entry={task.evidence}/>
-        {task.evidence.draftReply&&<section className="auth-note">
+        {(task.evidence.citizenReply||task.evidence.draftReply)&&<section className="auth-note">
           <h3>Department decision and proposed citizen reply</h3>
           <p>{task.evidence.outcome==='reasoned-rejection'?'Reasoned rejection':'Corrective action completed'}</p>
-          <p className="preserve">{task.evidence.draftReply}</p>
+          <p className="preserve">{task.evidence.citizenReply||task.evidence.draftReply}</p>
           {task.workflow?.approval&&<p><strong>Nodal approval:</strong> {task.workflow.approval.note}</p>}
         </section>}
         {task.evidence.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
