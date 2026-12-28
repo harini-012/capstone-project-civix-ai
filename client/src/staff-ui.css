@@ -126,3 +126,15 @@
 .staff-ui .escalation-item b { font-weight: 600; color: var(--staff-muted); }
 .staff-ui .question-answer { padding: 10px 12px; border-radius: 8px; background: #fafbfc; }
 .staff-ui .work-dialog-body > * { min-width: 0; }
+/* Submitted-for-review state (field officer) */
+.staff-ui .submitted-panel { display: grid; gap: 6px; padding: 16px 18px; border: 1px solid #c8dccf; border-left: 4px solid var(--green); border-radius: 10px; background: #e5eee8; }
+.staff-ui .submitted-panel h3 { color: var(--green); }
+.staff-ui .submitted-panel p { margin: 0; color: var(--staff-ink); }
+
+/* Action taken report (read-only) */
+.staff-ui .atr-summary { padding: 16px 18px; border: 1px solid var(--staff-line); border-radius: 12px; background: #fff; }
+.staff-ui .atr-summary > p { margin: 0; color: var(--staff-ink); }
+
+/* Escalation reply button sits only inside its own escalation item */
+.staff-ui .escalation-reply-btn { justify-self: start; }
+.staff-ui .dialog-tabs { display: flex; flex-wrap: wrap; gap: 10px; }

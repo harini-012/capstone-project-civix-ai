@@ -79,6 +79,26 @@ function TaskContext({task}){
   </section>;
 }
 
+function AtrSummary({task}){
+  const evidence=task.evidence;
+  if(!evidence)return null;
+  return <section className="dialog-section atr-summary">
+    <h3>Action taken report</h3>
+    <dl className="work-facts">
+      <div><dt>Field outcome</dt><dd>{evidence.outcome==='reasoned-rejection'?'Reasoned rejection':'Corrective action completed'}</dd></div>
+      {evidence.location&&<div><dt>Work location</dt><dd>{evidence.location}</dd></div>}
+      {evidence.workDate&&<div><dt>Work date</dt><dd>{evidence.workDate}</dd></div>}
+      {evidence.proofReference&&<div><dt>Proof reference</dt><dd>{evidence.proofReference}</dd></div>}
+    </dl>
+    {evidence.note&&<p className="preserve"><strong>Action completed:</strong> {evidence.note}</p>}
+    {(evidence.internalReport||evidence.draftReply)&&<p className="preserve"><strong>Internal report:</strong> {evidence.internalReport||evidence.draftReply}</p>}
+    {evidence.nextStep&&<p className="preserve"><strong>Next step or blocker:</strong> {evidence.nextStep}</p>}
+    {evidence.proofUrl?.startsWith('https://')&&<p><a href={evidence.proofUrl} target="_blank" rel="noreferrer">Open evidence link</a></p>}
+    {evidence.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
+      href={'/api/department/evidence/'+encodeURIComponent(evidence.attachmentId)}>View completion photo</a>}
+  </section>;
+}
+
 function WorkflowControls({task,duty,onUpdate}){
   const stage=departmentStage(task);
   const [action,setAction]=useState(stage==='accepted'?'assign':'');
@@ -122,17 +142,17 @@ function WorkflowControls({task,duty,onUpdate}){
     <p>{{
       intake:'Confirm this issue belongs to your department to unlock field assignment.',
       field:'Record the site or records inspection before posting work progress.',
-      inspected:'Record progress or prepare the Action Taken Report below.',
-      atr:'Review the submitted proof and draft reply, then approve or return the ATR.',
+      inspected:'Record progress, then prepare the action completed report.',
+      atr:'Review the field officer’s report above, then approve it or return it for correction.',
       reroute:'Waiting for the Grievance Officer to reroute the case.',
       verification:'Waiting for final grievance verification.',
     }[stage]}</p>
-    <div className="inline-actions">
+    {available.length>0&&<div className="inline-actions">
       {available.map(([value,label])=><button key={value} type="button" className="btn primary"
         disabled={busy} onClick={()=>{setError('');setNotice('');if(value==='accept')run(value);else setAction(value);}}>
         {label}
       </button>)}
-    </div>
+    </div>}
     {action&&<form className="work-form" onSubmit={event=>{
       event.preventDefault();run(action,Object.fromEntries(new FormData(event.currentTarget)));
     }}>
@@ -144,7 +164,7 @@ function WorkflowControls({task,duty,onUpdate}){
       </select></label>}
       {action==='approve'&&<label>Approved response for the citizen<textarea name="citizenReply" rows={3} minLength={10} maxLength={700}
         defaultValue={task.evidence?.citizenReply||task.evidence?.draftReply||''} required/></label>}
-      {!['accept','assign'].includes(action)&&<label>{['clarify','feedback'].includes(action)?'Question for the citizen':'Action notes'}
+      {!['accept','assign'].includes(action)&&<label>{['clarify','feedback'].includes(action)?'Question for the citizen':action==='return-atr'?'Reason for returning the ATR':'Action notes'}
         <textarea name="note" rows={3} minLength={['clarify','feedback'].includes(action)?10:8}
           maxLength={['clarify','feedback'].includes(action)?400:700} required/>
       </label>}
@@ -177,11 +197,12 @@ function EscalationPanel({task,onUpdate}){
     finally{setBusy(false);}
   }
   if(!items.length)return <p>No escalations on this task.</p>;
-  return <section className="dialog-section escalation-list">
+  return <section className="escalation-list">
     <ErrorNote message={error}/>
     {notice&&<p className="success" role="status">{notice}</p>}
     {items.map((entry,index)=>{
       const key=entry.since||entry.at||String(index);
+      const replying=openReply===key;
       return <article key={key} className="escalation-item">
         <header>
           <strong>{entry.subject||'Officer escalation'}</strong>
@@ -196,7 +217,9 @@ function EscalationPanel({task,onUpdate}){
           <small>{date(item.at)}</small>
           <p className="preserve">{item.message}</p>
         </div>)}
-        {active&&(openReply===key?<form className="work-form" onSubmit={event=>reply(event,entry)}>
+        {active&&!replying&&<button type="button" className="btn primary escalation-reply-btn"
+          onClick={()=>{setOpenReply(key);setError('');setNotice('');}}>Reply</button>}
+        {active&&replying&&<form className="work-form" onSubmit={event=>reply(event,entry)}>
           <label>Your reply to the grievance officer
             <textarea name="message" rows={4} minLength={8} maxLength={700} required/>
           </label>
@@ -204,9 +227,7 @@ function EscalationPanel({task,onUpdate}){
             <button className="btn primary" disabled={busy}>{busy?'Sending…':'Send reply'}</button>
             <button type="button" className="btn outline" disabled={busy} onClick={()=>setOpenReply(null)}>Cancel</button>
           </div>
-        </form>:<div className="inline-actions">
-          <button type="button" className="btn primary" onClick={()=>{setOpenReply(key);setError('');setNotice('');}}>Reply to escalation</button>
-        </div>)}
+        </form>}
       </article>;
     })}
   </section>;
@@ -221,12 +242,15 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
+  const field=duty==='field';
   const isSubmit=action==='submit';
   const stage=departmentStage(task);
   const replacesDemo=task.status==='Awaiting verification'&&task.evidence?.demo===true;
   const slaHoursLeft=task.slaDueAt?Math.ceil((+new Date(task.slaDueAt)-Date.now())/3600000):null;
   const actionable=task.caseStatus==='In Progress'&&task.status!=='Verified';
-  const canEdit=duty==='field'&&task.caseStatus==='In Progress'&&stage==='inspected';
+  const canEdit=field&&task.caseStatus==='In Progress'&&stage==='inspected';
+  const submittedForReview=field&&(stage==='atr'||stage==='verification'||task.status==='Verified');
+  const reviewing=!field&&stage==='atr';
   const escalationCount=task.escalations?.length??0;
 
   async function draftATR(){
@@ -246,11 +270,19 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
       const attachment=photo?.size?await encodeEvidence(photo):undefined;
       const updated=await api(updatesPath(task),{...fields,attachment});
       onUpdate({...updated,location:task.location});
+      form.reset();setFindings('');setReport('');
       setNotice(departmentStage(updated)==='atr'?'ATR sent to the nodal officer.':'Progress saved.');
-      form.reset();setFindings('');setReport('');setView(null);
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }
+
+  const actionLabel=submittedForReview?'View submission':reviewing?'Review ATR':'Take action';
+  const tabs=[
+    ['details','Case details'],
+    ...(escalationCount?[['escalation',`Escalations (${escalationCount})`]]:[]),
+    ...((actionable||submittedForReview)?[['form',actionLabel]]:[]),
+  ];
+  const activeView=view&&tabs.some(([key])=>key===view)?view:null;
 
   const detailsBody=<>
     <TaskContext task={task}/>
@@ -258,21 +290,20 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
     {task.workflow?.history?.length>0&&<details><summary>Department decisions</summary>
       <ul>{task.workflow.history.map((event,index)=><li key={index}>{event.label} · {event.by}{event.note?' · '+event.note:''}</li>)}</ul>
     </details>}
-    {(task.evidence?.internalReport||task.evidence?.draftReply)&&<section className="auth-note"><strong>ATR for the nodal officer:</strong> {task.evidence.internalReport||task.evidence.draftReply}
-      <p><strong>Outcome:</strong> {task.evidence.outcome==='reasoned-rejection'?'Reasoned rejection':'Corrective action completed'}</p>
-      <p><strong>Action taken:</strong> {task.evidence.note}</p>
-      {task.evidence.proofReference&&<p><strong>Proof reference:</strong> {task.evidence.proofReference}</p>}
-      {task.evidence.proofUrl&&<a href={task.evidence.proofUrl} rel="noreferrer" target="_blank">Open evidence link</a>}
-    </section>}
-    {task.evidence?.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
-      href={'/api/department/evidence/'+encodeURIComponent(task.evidence.attachmentId)}>View completion photo</a>}
+    <DepartmentQuestions task={task} reference={task.caseReference} role="department" open={task.caseStatus==='In Progress'}
+      onChange={questions=>onUpdate({...task,questions})}/>
     <Activity task={task}/>
   </>;
 
   const formBody=<>
-    {duty==='field'&&<span className="work-priority department-stage">Field officer record</span>}
-    {stage==='atr'&&<p className="auth-note"><strong>Field findings:</strong> {task.evidence?.note}</p>}
-    <WorkflowControls key={stage} task={task} duty={duty} onUpdate={onUpdate}/>
+    {submittedForReview&&<section className="submitted-panel" role="status">
+      <h3>{stage==='verification'||task.status==='Verified'?'Verified by the grievance officer':'Submitted for nodal review'}</h3>
+      <p>{stage==='verification'||task.status==='Verified'
+        ?'This task is complete. No further action is needed from you.'
+        :'Your action completed report was sent to the nodal officer. You cannot edit it while it is under review.'}</p>
+    </section>}
+    {(submittedForReview||reviewing)&&<AtrSummary task={task}/>}
+    {!submittedForReview&&<WorkflowControls key={stage} task={task} duty={duty} onUpdate={onUpdate}/>}
     {canEdit&&<form className="work-form" onSubmit={submit}>
       <h3>Post an update</h3>
       <div className="action-switch">
@@ -288,15 +319,15 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
         <textarea name="note" value={findings} onChange={event=>setFindings(event.target.value)} rows={4} minLength={8} maxLength={600} required
           placeholder={isSubmit?'Describe what was done on site and who did it':'Describe the progress so far'}/>
       </label>
+      {isSubmit&&<label>Internal ATR for the nodal officer
+        <textarea name="internalReport" value={report} onChange={event=>setReport(event.target.value)} rows={5} minLength={10} maxLength={700} required/>
+      </label>}
       {isSubmit&&<div className="ai-row">
         <button type="button" className="btn ai-btn" disabled={aiBusy||findings.trim().length<8} onClick={draftATR}>
           <Sparkles size={16} aria-hidden="true"/>{aiBusy?'Writing with AI…':'Write ATR with AI'}
         </button>
         <small>AI turns your description into a formal report. Review it before you send.</small>
       </div>}
-      {isSubmit&&<label>Internal ATR for the nodal officer
-        <textarea name="internalReport" value={report} onChange={event=>setReport(event.target.value)} rows={5} minLength={10} maxLength={700} required/>
-      </label>}
       <label>Next step or blocker<textarea name="nextStep" rows={2} maxLength={400} required={!isSubmit}/></label>
       <fieldset><legend>{isSubmit?'Completion proof':'Supporting evidence (optional)'}</legend>
         {isSubmit&&<>
@@ -312,18 +343,15 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
         </div>
       </fieldset>
       <ErrorNote message={error}/>
-      <button type="submit" className="btn primary" disabled={busy}>{busy?'Saving…':isSubmit?'Send ATR for nodal review':'Post progress'}</button>
+      <button type="submit" className="btn primary" disabled={busy}>{busy?'Saving…':isSubmit?'Send for nodal review':'Post progress'}</button>
     </form>}
-    <DepartmentQuestions task={task} reference={task.caseReference} role="department" open={task.caseStatus==='In Progress'}
-      onChange={questions=>onUpdate({...task,questions})}/>
   </>;
-
-  const viewTitles={details:'Case details',escalation:'Escalations',form:'Take action'};
 
   return <article className="card panel department-task work-task" data-priority={task.priority}>
     <small>{task.caseReference} · {task.caseTitle}</small>
     <h2>{task.title}</h2>
-    <div className="inline-actions"><span className="work-priority department-stage">{workflowLabels[stage]}</span><Status value={stage==='intake'?'Awaiting acceptance':stage==='accepted'?'Unassigned':replacesDemo?'Unassigned':task.status}/></div>
+    <div className="inline-actions"><span className="work-priority department-stage">{workflowLabels[stage]}</span>
+      <Status value={stage==='intake'?'Awaiting acceptance':stage==='accepted'?'Unassigned':replacesDemo?'Unassigned':task.status}/></div>
     {task.workflow?.workerName&&<p><strong>Field officer:</strong> {task.workflow.workerName} · {task.workflow.unit}</p>}
     {task.slaDueAt&&<p><strong>Department SLA target:</strong> {date(task.slaDueAt)}
       {task.caseStatus==='In Progress'&&task.status!=='Verified'&&
@@ -336,24 +364,23 @@ function DepartmentTask({task,duty,showEscalations,onUpdate}){
     {task.questions?.some(question=>!question.reply)&&<p className="inactivity-alert">Grievance Officer requested more information</p>}
     {escalationCount>0&&<div className="escalation-banner">
       <p><strong>Grievance officer escalation</strong> · {escalationCount} {escalationCount===1?'message':'messages'}</p>
-      <button type="button" className="btn primary" onClick={()=>setView('escalation')}>Reply to escalation</button>
+      <button type="button" className="btn primary" onClick={()=>setView('escalation')}>View escalations</button>
     </div>}
     {task.returnReason&&<p className="inactivity-alert">{stage==='reroute'?'Returned for rerouting':'Returned for correction'} · {task.returnReason}</p>}
     {notice&&<p className="success" role="status">{notice}</p>}
     <div className="task-actions">
       <button type="button" className="btn primary" onClick={()=>setView('details')}>View open case</button>
-      {actionable&&<button type="button" className="btn outline" onClick={()=>setView('form')}>Take action</button>}
+      {(actionable||submittedForReview)&&<button type="button" className="btn outline" onClick={()=>setView('form')}>{actionLabel}</button>}
     </div>
-    {view&&<WorkDialog title={viewTitles[view]} subtitle={task.caseReference+' · '+task.title}
+    {activeView&&<WorkDialog title={tabs.find(([key])=>key===activeView)[1]} subtitle={task.caseReference+' · '+task.title}
       onClose={()=>setView(null)}>
-      <div className="dialog-tabs">
-        <button type="button" className={'btn '+(view==='details'?'primary':'outline')} onClick={()=>setView('details')}>Case details</button>
-        {escalationCount>0&&<button type="button" className={'btn '+(view==='escalation'?'primary':'outline')} onClick={()=>setView('escalation')}>Escalations ({escalationCount})</button>}
-        {actionable&&<button type="button" className={'btn '+(view==='form'?'primary':'outline')} onClick={()=>setView('form')}>Take action</button>}
+      <div className="dialog-tabs" role="tablist">
+        {tabs.map(([key,label])=><button key={key} type="button" role="tab" aria-selected={activeView===key}
+          className={'btn '+(activeView===key?'primary':'outline')} onClick={()=>setView(key)}>{label}</button>)}
       </div>
-      {view==='details'&&detailsBody}
-      {view==='escalation'&&<EscalationPanel task={task} onUpdate={onUpdate}/>}
-      {view==='form'&&formBody}
+      {activeView==='details'&&detailsBody}
+      {activeView==='escalation'&&<EscalationPanel task={task} onUpdate={onUpdate}/>}
+      {activeView==='form'&&formBody}
     </WorkDialog>}
   </article>;
 }
@@ -367,7 +394,7 @@ function WorkloadCharts({tasks,duty}){
   const groups=field?[
     ['To inspect',palette.yellow,task=>departmentStage(task)==='field'],
     ['Corrective action',palette.slate,task=>departmentStage(task)==='inspected'],
-    ['ATR in review',palette.ink,task=>departmentStage(task)==='atr'],
+    ['Submitted for review',palette.ink,task=>departmentStage(task)==='atr'],
     ['Verified',palette.green,task=>task.status==='Verified'],
   ]:[
     ['Nodal inbox',palette.yellow,task=>['intake','accepted','reroute'].includes(departmentStage(task))],
