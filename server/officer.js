@@ -433,6 +433,7 @@ export async function installOfficer(app, db, cookie) {
     const updated={...task,department,status:'Assigned',lastReassignment:{
       from:task.department,to:department,reason,at:new Date(),officer:req.officer._id
     }};
+    delete updated.workflow;
     delete updated.evidence;
     delete updated.returnReason;
     const tasks=item.tasks.map(row=>row.id===task.id?updated:row);
@@ -453,7 +454,7 @@ export async function installOfficer(app, db, cookie) {
     const status=action==='verify'?'Verified':'Returned';
     const tasks=item.tasks.map(row=>row.id===task.id?{
       ...row,status,reviews:[...(row.reviews??[]).slice(-19),{action,note,at:new Date(),authorName:req.officer.name}],
-      ...(action==='return'?{returnReason:note,returnedAt:new Date()}:{}),
+      ...(action==='return'?{returnReason:note,returnedAt:new Date(),...(row.workflow?{workflow:{...row.workflow,stage:'inspected'}}:{})}:{}),
       ...(action==='verify'?{verifiedAt:new Date(),verifiedBy:req.officer._id}:{})
     }:row);
     const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},
@@ -498,7 +499,9 @@ export async function installOfficer(app, db, cookie) {
         .filter(entry=>new Date(entry.at)>=new Date(report.createdAt))
         .sort((a,b)=>new Date(a.at)-new Date(b.at));
       return {...report,caseReference:item.reference,status:item.status,timeline,
-        tasks:item.tasks.map(({title,department,status})=>({title,department,status}))};
+        tasks:item.tasks.map(({title,department,status,evidence})=>({title,department,status,
+          ...(item.status==='Resolved'&&status==='Verified'&&evidence?.draftReply?
+            {officialReply:evidence.draftReply,outcome:evidence.outcome}:{})}))};
     });
   };
 }

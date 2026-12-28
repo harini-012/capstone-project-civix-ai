@@ -29,23 +29,22 @@ function useOfficerData(path){
 export function DepartmentBoard(){
   const {data,error,busy,refresh}=useOfficerData('/officer/departments');
   return <>
-    <Heading title="Departments" subtitle="Track assigned work across all 10 departments. Open a card to see tasks and progress updates."
+    <Heading title="Departments" subtitle="Track assigned work across all 10 departments. Use View tasks to see work and progress updates."
       action={<button type="button" className="btn outline" disabled={busy} onClick={refresh}>Refresh</button>}/>
     <ErrorNote message={error}/>
     {busy&&<p role="status">Loading departments…</p>}
-    {data&&<div className="department-board">{data.map(({name,counts,inactive,needsEscalation})=>{
-      return <article key={name} className="card department-card">
-        <span className="icon"><Building2 size={19} aria-hidden="true"/></span>
-        <h2>{name}</h2>
-        <dl><div><dt>Assigned</dt><dd>{counts.Assigned||0}</dd></div>
-          <div><dt>In progress</dt><dd>{counts['In Progress']||0}</dd></div>
-          <div><dt>Returned</dt><dd>{counts.Returned||0}</dd></div>
-          <div><dt>To verify</dt><dd>{counts['Awaiting verification']||0}</dd></div>
-          <div><dt>Verified</dt><dd>{counts.Verified||0}</dd></div></dl>
-        {inactive>0&&<span className="inactivity-alert">{inactive} inactive · {needsEscalation} to escalate</span>}
-        <Link className="btn primary department-card-action" to={'/officer/departments/'+encodeURIComponent(name)}>View tasks <ArrowUpRight size={16} aria-hidden="true"/></Link>
-      </article>;
-    })}</div>}
+    {data&&<div className="department-directory">
+      {data.map(({name,counts,inactive,needsEscalation})=><article key={name} className="card department-directory-row">
+        <div><h2>{name}</h2>
+          <small>{inactive?inactive+' overdue · '+needsEscalation+' to escalate':'No overdue tasks'}</small>
+        </div>
+        <dl>{[['Assigned','Assigned'],['In progress','In Progress'],['Returned','Returned'],
+          ['To verify','Awaiting verification'],['Verified','Verified']].map(([label,key])=><div key={key}>
+          <dt>{label}</dt><dd>{counts[key]||0}</dd>
+        </div>)}</dl>
+        <Link className="btn outline" to={'/officer/departments/'+encodeURIComponent(name)}>View tasks <ArrowUpRight size={16} aria-hidden="true"/></Link>
+      </article>)}
+    </div>}
   </>;
 }
 

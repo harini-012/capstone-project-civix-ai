@@ -74,7 +74,9 @@ function Details(){
       <div className="detail-grid"><section className="card panel"><h2>Your report</h2><p className="preserve">{report.description}</p><p className="with-icon"><MapPin size={18}/>{report.location}</p>
       {report.pin&&<p>Location pin · {report.pin.lat}, {report.pin.lng}</p>}
       {report.hasPhoto&&<img className="evidence" src={'/api/complaints/'+encodeURIComponent(reference)+'/photo'} alt="Photo submitted with this complaint"/>}
-      {report.tasks?.length>0&&<div className="detail-tasks"><h2>Departmental actions</h2><p>The case stays open until all required work has been verified.</p>{report.tasks.map(task=><div className="case-line" key={task.title}><div><strong>{task.title}</strong><small>{task.department}</small></div><Status value={task.status}/></div>)}</div>}</section>
+      {report.tasks?.length>0&&<div className="detail-tasks"><h2>Departmental actions</h2><p>The case stays open until all required work has been verified.</p>{report.tasks.map(task=><div className="case-line" key={task.title}><div><strong>{task.title}</strong><small>{task.department}</small>{task.officialReply&&<p className="preserve">
+        <strong>{task.outcome==='reasoned-rejection'?'Decision':'Official response'}:</strong> {task.officialReply}
+      </p>}</div><Status value={task.status}/></div>)}</div>}</section>
       <section className="card panel"><h2>Progress</h2>
         {pendingClarification&&<p className="auth-note"><a href="#officer-question">Officer question awaiting your reply</a></p>}
         <ol className="tracker">{['Submitted','Assigned','In Progress','Awaiting verification','Resolved'].map((step,i)=>{

@@ -458,7 +458,8 @@ function TaskWorkspace({account}){
       {item.tasks.map(task=><article key={task.id} id={'task-'+task.id} className="officer-task">
         <div className="panel-head"><h3>{task.title}</h3><Status value={task.status}/></div>
         <p>{task.department}</p>
-        {['Assigned','Returned','In Progress'].includes(task.status)&&<p>Waiting for the department to submit completion evidence.</p>}
+        {task.workflow?.stage==='reroute'?<p className="auth-note">Department requested rerouting. Use Change department to assign the correct team.</p>:
+          ['Assigned','Returned','In Progress'].includes(task.status)&&<p>Department review and field work are pending or underway.</p>}
         {item.status==='In Progress'&&task.status==='Assigned'&&!task.departmentUpdates?.length&&!task.evidence&&<>
           <button type="button" className="btn outline" onClick={()=>setCorrect(correct===task.id?'':task.id)}>
             {correct===task.id?'Cancel correction':'Correct task description'}
@@ -555,6 +556,12 @@ function VerifyTask(){
         <h2>Completion evidence</h2>
         <p><strong>Department</strong> · {task.department}</p>
         <WorkDetails entry={task.evidence}/>
+        {task.evidence.draftReply&&<section className="auth-note">
+          <h3>Department decision and proposed citizen reply</h3>
+          <p>{task.evidence.outcome==='reasoned-rejection'?'Reasoned rejection':'Corrective action completed'}</p>
+          <p className="preserve">{task.evidence.draftReply}</p>
+          {task.workflow?.approval&&<p><strong>Nodal approval:</strong> {task.workflow.approval.note}</p>}
+        </section>}
         {task.evidence.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
           href={'/api/officer/evidence/'+encodeURIComponent(task.evidence.attachmentId)}>Open completion photo</a>}
         <div className="inline-actions">

@@ -1,3 +1,5 @@
+import {departmentStage} from '../shared/department-workflow.js';
+import {randomBytes} from 'node:crypto';
 import {taskActivity,taskPriority,taskOrder} from './task-progress.js';
 import {scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
@@ -18,9 +20,21 @@ const attemptLimit=rateLimit({windowMs:15*60_000,limit:20,
 const writeLimit=rateLimit({windowMs:60_000,limit:30,
   handler:(_req,res)=>fail(res,429,'Please wait before trying again.')});
 
+const isField=user=>user.departmentDuty==='field';
+const assignedTo=user=>isField(user)?{'workflow.workerId':String(user._id)}:{};
+const taskScope=(id,user)=>({id,department:user.department,...assignedTo(user)});
+const belongsTo=(task,id,user)=>task.id===id&&task.department===user.department&&
+  (!isField(user)||task.workflow?.workerId===String(user._id));
+const pendingQuestion=(task,reference)=>({workflowCase:reference,workflowTask:task.id,status:'Waiting'});
+const slaHours=Number(process.env.DEPARTMENT_SLA_HOURS)||48;
+const targetDate=(item,task)=>{
+  const initial=task.lastReassignment?.at??task.assignedAt??item.createdAt;
+  return initial&&Number.isFinite(+new Date(initial))?new Date(+new Date(initial)+Math.max(1,slaHours)*3600000):null;
+};
+
 function publicTask(item,task,viewer){
   const {id,title,department,status,departmentUpdates=[],returnReason,evidence}=task;
-  return {id,title,department,status,departmentUpdates:departmentUpdates.map(({authorId,...update})=>({
+  return {id,title,department,status,workflow:task.workflow,slaDueAt:targetDate(item,task),departmentUpdates:departmentUpdates.map(({authorId,...update})=>({
     ...update,yours:authorId===String(viewer._id)
   })),returnReason,returnedAt:task.returnedAt,reviews:task.reviews,
     questions:(task.questions??[]).filter(question=>question.department===department),
@@ -45,7 +59,7 @@ export function registerDepartmentPortal(app,db,cookie){
       if(!ObjectId.isValid(claims.sub))throw new Error('Invalid session');
     }catch{return fail(res,401,'Sign in as a department officer.');}
     const user=await users.findOne({_id:new ObjectId(claims.sub),role},
-      {projection:{name:1,department:1,sessionVersion:1}});
+      {projection:{name:1,department:1,departmentDuty:1,sessionVersion:1}});
     if(!user||!departments.includes(user.department)||(user.sessionVersion??0)!==(claims.version??0)){
       return fail(res,401,'Sign in as a department officer.');
     }
@@ -76,25 +90,26 @@ export function registerDepartmentPortal(app,db,cookie){
 
   app.post('/api/department/logout',(_req,res)=>res.clearCookie(sessionName,cookie).json({ok:true}));
   app.get('/api/department/session',authorize,(req,res)=>{
-    res.json({name:req.departmentOfficer.name,department:req.departmentOfficer.department});
+    res.json({name:req.departmentOfficer.name,department:req.departmentOfficer.department,duty:isField(req.departmentOfficer)?'field':'nodal'});
   });
   app.get('/api/department/tasks',authorize,async(req,res)=>{
     const {department}=req.departmentOfficer;
-    const rows=await cases.find({'tasks.department':department},{projection:{reference:1,title:1,status:1,priority:1,createdAt:1,timeline:1,tasks:1,complaints:1}}).toArray();
+    const rows=await cases.find({tasks:{$elemMatch:{department,...assignedTo(req.departmentOfficer)}}},{projection:{reference:1,title:1,status:1,priority:1,createdAt:1,timeline:1,tasks:1,complaints:1}}).toArray();
     const references=[...new Set(rows.flatMap(item=>item.complaints??[]))];
     const reports=await complaints.find({reference:{$in:references}},
       {projection:{_id:0,reference:1,location:1}}).toArray();
     const locations=new Map(reports.map(row=>[row.reference,row.location]));
-    res.json(rows.flatMap(item=>item.tasks.filter(task=>task.department===department)
+    res.json(rows.flatMap(item=>item.tasks.filter(task=>belongsTo(task,task.id,req.departmentOfficer))
       .map(task=>({...publicTask(item,task,req.departmentOfficer),location:(item.complaints??[]).map(ref=>locations.get(ref)).find(Boolean)}))).sort(taskOrder));
   });
 
   async function taskContext(req){
     const department=req.departmentOfficer.department;
-    const item=await cases.findOne({reference:req.params.reference,tasks:{$elemMatch:{id:req.params.id,department}}});
+    const item=await cases.findOne({reference:req.params.reference,tasks:{$elemMatch:taskScope(req.params.id,req.departmentOfficer)}});
     if(!item)return null;
     const reports=await complaints.find({reference:{$in:item.complaints??[]}},
-      {projection:{_id:0,reference:1,title:1,location:1,description:1}}).limit(15).toArray();
+      {projection:{_id:0,reference:1,title:1,location:1,description:1,clarifications:1,'photo.type':1}}).limit(15).toArray();
+    reports.forEach(report=>{report.hasPhoto=Boolean(report.photo?.type);delete report.photo;report.clarifications=(report.clarifications??[]).filter(row=>row.workflowTask===req.params.id&&row.workflowCase===req.params.reference);});
     return {reports,updates:(item.timeline??[]).slice(-5).map(({label,at})=>({label,at}))};
   }
   const contextPath='/api/department/cases/:reference/tasks/:id/context';
@@ -130,10 +145,19 @@ export function registerDepartmentPortal(app,db,cookie){
     }catch{return fail(res,503,'AI summary is unavailable. Open the original reports below.');}
   });
 
+  app.get(contextPath+'/reports/:complaint/photo',authorize,async(req,res)=>{
+    const item=await cases.findOne({reference:req.params.reference,complaints:req.params.complaint,
+      tasks:{$elemMatch:taskScope(req.params.id,req.departmentOfficer)}},{projection:{_id:1}});
+    if(!item)return fail(res,404,'Photo not available for this task.');
+    const report=await complaints.findOne({reference:req.params.complaint},{projection:{photo:1}});
+    if(!report?.photo)return fail(res,404,'Photo not available for this task.');
+    res.set('Cache-Control','private, no-store').type(report.photo.type).send(Buffer.from(report.photo.data.buffer));
+  });
+
   app.get('/api/department/evidence/:id',authorize,async(req,res)=>{
     if(!ObjectId.isValid(req.params.id))return fail(res,404,'Attachment not found.');
     const file=await evidenceFiles.findOne({_id:new ObjectId(req.params.id),department:req.departmentOfficer.department});
-    const item=file&&await cases.findOne({reference:file.caseReference,tasks:{$elemMatch:{id:file.taskId,department:file.department,
+    const item=file&&await cases.findOne({reference:file.caseReference,tasks:{$elemMatch:{...taskScope(file.taskId,req.departmentOfficer),
       $or:[{'evidence.attachmentId':req.params.id},{'departmentUpdates.attachmentId':req.params.id}]}}});
     if(!item)return fail(res,404,'Attachment not found.');
     res.set('Cache-Control','private, no-store').type(file.type).send(Buffer.from(file.data.buffer));
@@ -144,8 +168,8 @@ export function registerDepartmentPortal(app,db,cookie){
     const reply=clean(req.body?.reply);
     if(reply.length<8||reply.length>700)return fail(res,400,'Enter a reply of 8–700 characters.');
     const item=await cases.findOne({reference:req.params.reference,status:'In Progress',
-      tasks:{$elemMatch:{id:req.params.id,department}}});
-    const task=item?.tasks.find(row=>row.id===req.params.id&&row.department===department);
+      tasks:{$elemMatch:taskScope(req.params.id,req.departmentOfficer)}});
+    const task=item?.tasks.find(row=>belongsTo(row,req.params.id,req.departmentOfficer));
     const question=task?.questions?.find(row=>row.id===req.params.questionId&&row.department===department);
     if(!question)return fail(res,404,'Information request not found for this department.');
     if(question.reply)return fail(res,409,'This request has already been answered.');
@@ -155,6 +179,68 @@ export function registerDepartmentPortal(app,db,cookie){
     },{arrayFilters:[{'task.id':task.id,'task.department':department},{'question.id':question.id}]});
     if(!result.modifiedCount)return fail(res,409,'The case changed. Refresh and try again.');
     res.json(answer);
+  });
+
+  app.get('/api/department/workers',authorize,async(req,res)=>{
+    if(isField(req.departmentOfficer))return fail(res,403,'Only nodal officers can assign staff.');
+    const rows=await users.find({role,department:req.departmentOfficer.department,departmentDuty:'field',
+      availableForAssignment:{$ne:false}}, {projection:{name:1,unit:1}}).sort({name:1}).toArray();
+    res.json(rows.map(({_id,name,unit})=>({id:String(_id),name,unit})));
+  });
+
+  app.post('/api/department/cases/:reference/tasks/:id/workflow',authorize,writeLimit,async(req,res)=>{
+    const user=req.departmentOfficer;
+    const {reference,id}=req.params;
+    const action=clean(req.body?.action);
+    const note=clean(req.body?.note);
+    if(note.length>700)return fail(res,400,'Keep the note within 700 characters.');
+    const item=await cases.findOne({reference,status:'In Progress',tasks:{$elemMatch:taskScope(id,user)}});
+    const task=item?.tasks.find(row=>belongsTo(row,id,user));
+    if(!task||task.status==='Verified')return fail(res,404,'Open assigned task not found.');
+    const stage=departmentStage(task);
+    const workflow={...task.workflow};
+    let status=task.status;
+    let label;
+    if(action==='accept'&&!isField(user)&&stage==='intake'){
+      workflow.stage='accepted';label='Jurisdiction accepted by '+task.department;
+    }else if(action==='reroute'&&!isField(user)&&['intake','accepted'].includes(stage)&&note.length>=8){
+      workflow.stage='reroute';workflow.jurisdictionReason=note;status='Returned';label='Department requested rerouting';
+    }else if(action==='assign'&&!isField(user)&&stage==='accepted'&&ObjectId.isValid(req.body?.worker)){
+      const worker=await users.findOne({_id:new ObjectId(req.body.worker),role,department:user.department,
+        departmentDuty:'field',availableForAssignment:{$ne:false}},{projection:{name:1,unit:1}});
+      if(!worker)return fail(res,400,'Select an available field officer from your department.');
+      workflow.stage='field';workflow.workerId=String(worker._id);workflow.workerName=worker.name;
+      workflow.unit=worker.unit||user.department;status='In Progress';label='Field officer assigned';
+    }else if(action==='inspect'&&isField(user)&&stage==='field'&&note.length>=8){
+      workflow.stage='inspected';workflow.inspection={note,at:new Date()};label='Site or records inspection recorded';
+    }else if(action==='approve'&&!isField(user)&&stage==='atr'&&task.evidence?.note&&note.length>=8){
+      workflow.stage='verification';workflow.approval={note,by:user.name,at:new Date()};
+      status='Awaiting verification';label='Nodal officer approved ATR for grievance verification';
+    }else if(action==='return-atr'&&!isField(user)&&stage==='atr'&&note.length>=8){
+      workflow.stage='inspected';status='Returned';label='Nodal officer returned ATR for correction';
+    }else if(['clarify','feedback'].includes(action)&&isField(user)&&
+      (action==='clarify'?['field','inspected'].includes(stage):stage==='inspected')&&note.length>=10&&note.length<=400){
+      const complaint=clean(req.body?.complaint);
+      if(!item.complaints.includes(complaint))return fail(res,400,'Choose a citizen report linked to this case.');
+      const at=new Date();
+      const question={id:randomBytes(12).toString('hex'),question:note,askedAt:at,status:'Waiting',
+        workflowCase:reference,workflowTask:id,kind:action};
+      const result=await complaints.updateOne({reference:complaint,'clarifications.29':{$exists:false},
+        clarifications:{$not:{$elemMatch:{status:'Waiting'}}}},
+        {$push:{clarifications:question,timeline:{label:action==='feedback'?'Department requested citizen feedback':'Department requested citizen clarification',at}}});
+      if(!result.modifiedCount)return fail(res,409,'This report already has an unanswered question or reached its question limit.');
+      return res.json({ok:true});
+    }else return fail(res,409,'This action is unavailable at the current stage or needs a note.');
+    workflow.history=[...(workflow.history??[]).slice(-29),{label,note,by:user.name,at:new Date()}];
+    const patch={...task,workflow,status};
+    if(action==='reroute'||action==='return-atr')patch.returnReason=note;
+    else delete patch.returnReason;
+    const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},{
+      $set:{tasks:item.tasks.map(row=>row.id===id?patch:row)},$inc:{revision:1},
+      $push:{timeline:{label,at:new Date()}}
+    });
+    if(!result.modifiedCount)return fail(res,409,'The case changed. Refresh and retry.');
+    res.json(publicTask(item,patch,user));
   });
 
   app.post('/api/department/cases/:reference/tasks/:id/progress',authorize,writeLimit,async(req,res)=>{
@@ -198,30 +284,40 @@ export function registerDepartmentPortal(app,db,cookie){
     }
     const item=await cases.findOne({
       reference:req.params.reference,status:'In Progress',
-      tasks:{$elemMatch:{id:req.params.id,department}}
+      tasks:{$elemMatch:taskScope(req.params.id,req.departmentOfficer)}
     });
     if(!item)return fail(res,404,'This open task is unavailable in your department.');
-    const task=item.tasks.find(row=>row.id===req.params.id&&row.department===department);
+    const task=item.tasks.find(row=>belongsTo(row,req.params.id,req.departmentOfficer));
+    if(!isField(req.departmentOfficer)||departmentStage(task??{})!=='inspected')return fail(res,409,'The assigned field officer must record an inspection first.');
+    if(action==='submit'&&await complaints.findOne({reference:{$in:item.complaints??[]},clarifications:{$elemMatch:pendingQuestion(task,item.reference)}},{projection:{_id:1}}))
+      return fail(res,409,'Wait for the citizen to respond before submitting the ATR.');
     const replacesDemo=task?.status==='Awaiting verification'&&task.evidence?.demo===true;
     if(!task||(!replacesDemo&&!['Assigned','In Progress','Returned'].includes(task.status))){
       return fail(res,409,'This task is waiting for review or already verified.');
     }
+    const outcome=clean(req.body?.outcome);
+    if(action==='submit'&&!['resolved','reasoned-rejection'].includes(outcome))return fail(res,400,'Choose the outcome of the field action.');
+    if(action==='submit'&&(clean(req.body?.draftReply).length<10||clean(req.body?.draftReply).length>700))
+      return fail(res,400,'Enter a draft reply of 10–700 characters.');
     if(photo){
       const saved=await evidenceFiles.insertOne({...photo,caseReference:item.reference,taskId:task.id,department,createdAt:new Date()});
       fields.attachmentId=String(saved.insertedId);
     }
     const at=new Date();
     const submitted=action==='submit';
-    const status=submitted?'Awaiting verification':'In Progress';
-    const update={at,note,status,department,...fields,
+    const status='In Progress';
+    const update={at,note,status:submitted?'ATR submitted':status,department,...fields,
       authorId:String(req.departmentOfficer._id),authorName:req.departmentOfficer.name};
-    const latest={...task,status,departmentUpdates:[...(task.departmentUpdates||[]).slice(-19),update]};
+    const latest={...task,status,workflow:{...task.workflow,stage:submitted?'atr':'inspected'},departmentUpdates:[...(task.departmentUpdates||[]).slice(-19),update]};
     delete latest.returnReason;
-    if(submitted)latest.evidence={note,at,demo:false,...fields,authorName:update.authorName};
+    if(submitted){
+      const draftReply=clean(req.body?.draftReply);
+      latest.evidence={note,at,demo:false,...fields,draftReply,outcome,authorName:update.authorName};
+    }
     else delete latest.evidence;
     const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},{
       $set:{tasks:item.tasks.map(row=>row.id===task.id?latest:row)},
-      $push:{timeline:{at,label:submitted?'Completion submitted by '+department:'Progress updated by '+department}},
+      $push:{timeline:{at,label:submitted?'ATR submitted by '+department:'Progress updated by '+department}},
       $inc:{revision:1}
     });
     if(!result.modifiedCount)return fail(res,409,'This case changed. Refresh before retrying.');

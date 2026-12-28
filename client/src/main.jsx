@@ -39,7 +39,7 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const isOfficerPage = location.pathname === '/officer' || location.pathname.startsWith('/officer/');
-  const isDepartmentPage=location.pathname==='/department';
+  const isDepartmentPage=location.pathname==='/department'||location.pathname.startsWith('/department/');
   const [menuOpen, setMenuOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -153,7 +153,7 @@ function App() {
         <ErrorNote message={sessionError} />
 
         <Routes>
-          <Route path="/department" element={<DepartmentWorkspace/>}/>
+          <Route path="/department/*" element={<DepartmentWorkspace/>}/>
           <Route path="/officer/*" element={
             officerLoading ? <main className="waiting" role="status">Opening officer workspace…</main> :
             officer ? <Officer account={officer} logout={logoutOfficer}/> :

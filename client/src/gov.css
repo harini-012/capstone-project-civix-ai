@@ -230,3 +230,27 @@ input:hover,textarea:hover,select:hover{border-color:var(--yellow)}
 .department-case-context { display:grid; gap:8px; margin-bottom:16px; }
 .department-case-context .btn { justify-self:start; }
 .department-case-context details { border-bottom:1px solid var(--line); padding:8px 0; }
+
+/* Compact department directory and work stages */
+.department-directory { display:grid; gap:10px; }
+.department-directory-row { display:grid; grid-template-columns:minmax(180px,1.2fr) minmax(0,2fr) auto; gap:14px; align-items:center; padding:14px 18px; }
+.department-directory-row h2 { font-size:1rem; margin:0 0 4px; }
+.department-directory-row small,.department-directory-row dt { color:var(--muted); }
+.department-directory-row dl { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; margin:0; }
+.department-directory-row dl div { display:grid; gap:4px; }
+.department-directory-row dt { font-size:.78rem; }
+.department-directory-row dd { margin:0; font-weight:650; }
+.department-directory-row .btn { white-space:nowrap; }
+.department-workflow-controls { margin:14px 0; padding:14px; border:1px solid var(--line); border-radius:var(--radius); }
+.officer-task { padding:16px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
+.officer-task .panel-head { border:0; padding-bottom:0; margin-bottom:6px; }
+.officer-task .btn { margin:6px 8px 0 0; }
+@media(max-width:800px) {
+  .department-directory-row { grid-template-columns:1fr auto; }
+  .department-directory-row dl { grid-row:2; grid-column:1 / -1; }
+}
+@media(max-width:420px) {
+  .department-directory-row { grid-template-columns:1fr; }
+  .department-directory-row dl { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .department-directory-row .btn { justify-self:start; }
+}
