@@ -107,7 +107,9 @@ function Escalation({row,department,onClose,onSent}){
   },[path]);
   return <WorkDialog title="Department escalation" subtitle={row.caseTitle+' · '+row.caseReference} onClose={onClose}>
       <dl className="work-facts escalation-context">
-        <div><dt>Assigned task</dt><dd>{row.title}</dd></div>
+        <div><dt>Assigned task</dt><dd>{row.title}</dd>
+          <Link to={'/officer/tasks/'+encodeURIComponent(row.caseReference)}>Open task assignment</Link>
+        </div>
         <div><dt>Recipient</dt><dd>{department}</dd></div>
         <div><dt>Case priority</dt><dd>{row.priority}</dd></div>
         <div><dt>Last recorded activity</dt><dd>{date(row.since)}</dd></div>

@@ -308,6 +308,14 @@ export async function installOfficer(app, db, cookie) {
     if(!result.modifiedCount)return error(res,409,'This case changed. Refresh and retry.');
     res.status(201).json({escalation});
   });
+  app.get('/api/officer/evidence/:id',officer,async(req,res)=>{
+    if(!ObjectId.isValid(req.params.id))return error(res,404,'Attachment not found.');
+    const file=await db.collection('departmentEvidence').findOne({_id:new ObjectId(req.params.id)});
+    const item=file&&await cases.findOne({reference:file.caseReference,tasks:{$elemMatch:{id:file.taskId,
+      $or:[{'evidence.attachmentId':req.params.id},{'departmentUpdates.attachmentId':req.params.id}]}}});
+    if(!item)return error(res,404,'Attachment not found.');
+    res.set('Cache-Control','private, no-store').type(file.type).send(Buffer.from(file.data.buffer));
+  });
   app.get('/api/officer/verification',officer,async(_req,res)=>{
     const rows=await cases.find({status:'In Progress','tasks.status':'Awaiting verification'},
       {projection:{reference:1,title:1,tasks:1}}).toArray();

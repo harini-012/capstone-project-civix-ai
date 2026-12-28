@@ -34,7 +34,7 @@ export function DepartmentBoard(){
     <ErrorNote message={error}/>
     {busy&&<p role="status">Loading departments…</p>}
     {data&&<div className="department-board">{data.map(({name,counts,inactive,needsEscalation})=>{
-      return <Link key={name} className="card department-card" to={'/officer/departments/'+encodeURIComponent(name)}>
+      return <article key={name} className="card department-card">
         <span className="icon"><Building2 size={19} aria-hidden="true"/></span>
         <h2>{name}</h2>
         <dl><div><dt>Assigned</dt><dd>{counts.Assigned||0}</dd></div>
@@ -43,8 +43,8 @@ export function DepartmentBoard(){
           <div><dt>To verify</dt><dd>{counts['Awaiting verification']||0}</dd></div>
           <div><dt>Verified</dt><dd>{counts.Verified||0}</dd></div></dl>
         {inactive>0&&<span className="inactivity-alert">{inactive} inactive · {needsEscalation} to escalate</span>}
-        <span className="department-card-action">View tasks <ArrowUpRight size={16} aria-hidden="true"/></span>
-      </Link>;
+        <Link className="btn primary department-card-action" to={'/officer/departments/'+encodeURIComponent(name)}>View tasks <ArrowUpRight size={16} aria-hidden="true"/></Link>
+      </article>;
     })}</div>}
   </>;
 }

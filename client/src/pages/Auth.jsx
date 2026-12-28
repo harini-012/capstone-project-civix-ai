@@ -125,12 +125,7 @@ function Auth({mode,onLogin,onOfficerLogin}) {
     </label>}
     <form key={officer?'officer':department?'department':'citizen'} onSubmit={submit}>
       {register&&<label>Full name<input name="name" minLength={2} maxLength={80} autoComplete="name" required/></label>}
-      {department&&<label>Department
-        <select name="department" defaultValue="" disabled={busy} required>
-          <option value="" disabled>Choose your department</option>
-          {departments.map(name=><option key={name} value={name}>{name}</option>)}
-        </select>
-      </label>}
+      {department&&<DepartmentPicker disabled={busy}/>}
       <label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>
       <PasswordField newPassword={register}/>
       <ErrorNote message={error}/><button className="btn primary wide" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'} <ArrowRight size={17}/></button>
@@ -143,6 +138,21 @@ function Auth({mode,onLogin,onOfficerLogin}) {
         </div>}
     {!staff&&<p className="auth-switch">{register?'Already have an account?':'New to CIVIX AI?'} <Link to={accountLink}>{register?'Sign in':'Create an account'}</Link></p>}
   </div></main>;
+}
+
+function DepartmentPicker({disabled}){
+  const [value,setValue]=useState('');
+  const [open,setOpen]=useState(false);
+  return <fieldset className="department-picker" disabled={disabled}>
+    <legend>Department</legend>
+    <button type="button" className="btn outline" aria-expanded={open} onClick={()=>setOpen(current=>!current)}>
+      {value||'Choose your department'}
+    </button>
+    <input type="hidden" name="department" value={value}/>
+    {open&&<div className="department-picker-options">{departments.map(name=>
+      <button key={name} type="button" className="btn outline" aria-pressed={value===name} onClick={()=>{setValue(name);setOpen(false);}}>{name}</button>
+    )}</div>}
+  </fieldset>;
 }
 
 export default Auth;

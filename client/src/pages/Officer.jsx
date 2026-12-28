@@ -120,7 +120,7 @@ function Listing({type}){
               !row.caseReference&&row.clarifications?.at(-1)?.status==='Waiting'?'Waiting for citizen':
               !row.caseReference&&row.clarifications?.at(-1)?.status==='Replied'?'Citizen replied':row.status}/>
           </div>
-        </Link>)}</div> : <p>No matching records.</p>;
+        </Link>)}</div> : <p>{!query.trim()&&status==='Submitted'?(internal?'No unresolved internal complaints now.':'No incoming complaints now.'):'No complaints match these filters.'}</p>;
       }}</Content>
     </section>
   </>;
@@ -555,6 +555,8 @@ function VerifyTask(){
         <h2>Completion evidence</h2>
         <p><strong>Department</strong> · {task.department}</p>
         <WorkDetails entry={task.evidence}/>
+        {task.evidence.attachmentId&&<a className="btn outline" target="_blank" rel="noreferrer"
+          href={'/api/officer/evidence/'+encodeURIComponent(task.evidence.attachmentId)}>Open completion photo</a>}
         <div className="inline-actions">
           <button type="button" className="btn primary" disabled={busy||!task.evidence?.note}
             onClick={()=>submit('verify')}>Verify evidence</button>

@@ -12,7 +12,7 @@ function Portal({
   user, logout, children, workspace='Citizen workspace', accountLabel='Citizen account',
   root='/citizen', navigation=navItems, navigationLabel='Citizen navigation',
 }) {
-  return <div className="portal">
+  return <div className={root==='/officer'?'portal officer-shell':'portal'}>
     <header className="subnav">
       <div className="subnav-top">
       <div className="subnav-left">
@@ -20,8 +20,8 @@ function Portal({
         <span className="workspace-label">{workspace}</span>
       </div>
       <div className="profile">
-        <span>{user.name.slice(0,1).toUpperCase()}</span>
-        <div><strong>{user.name}</strong><small>{accountLabel}</small></div>
+        <span>{(root==='/officer'?accountLabel:user.name).slice(0,1).toUpperCase()}</span>
+        <div><strong>{root==='/officer'?accountLabel:user.name}</strong>{root!=='/officer'&&<small>{accountLabel}</small>}</div>
         <button type="button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>
       </div>
       </div>
