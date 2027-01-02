@@ -58,6 +58,7 @@ const clean = value => (typeof value === 'string' ? value.trim() : '');
 
 const visible = ({ _id, owner, photo, fieldContact, ...report }) => ({
   ...report,
+  timeline: report.timeline?.map(({visitKey,...entry})=>entry)??[],
   hasPhoto: Boolean(photo),
 });
 
@@ -323,7 +324,7 @@ app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
     internal=fields;
   }
 
-  let fieldContact={method:'email'};
+  let fieldContact;
   if(req.body.whatsappConsent===true){
     const phone=clean(req.body.contactPhone).replace(/[ ()-]/g,'');
     if(!/^\+[1-9]\d{7,14}$/.test(phone))
@@ -339,7 +340,7 @@ app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
     description,
     location,
     pin,
-    photo,scope,fieldContact,...(internal?{internal}:{}),
+    photo,scope,...(fieldContact?{fieldContact}:{}),...(internal?{internal}:{}),
     intake:{scope:review.scope,photoMatch:review.photoMatch},
     status: 'Submitted',
     createdAt: at,

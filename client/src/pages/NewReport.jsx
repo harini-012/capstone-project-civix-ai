@@ -92,18 +92,6 @@ function NewReport(){
           <button className="btn outline" type="button" onClick={()=>{fileInput.current.value='';setHasPhoto(false);setReview(null);}}>Remove photo</button>
         </div>}
       </div>
-      <section className="card panel">
-        <h2>Contact for this complaint</h2>
-        <p id="field-contact-notice">The field officer assigned to this complaint may contact you for inspection or clarification. If you leave WhatsApp off, they can use your registered email. Your number is optional and is shared only with the assigned field officer if you agree below.</p>
-        <label className="confirm">
-          <input type="checkbox" checked={whatsappConsent} onChange={event=>setWhatsappConsent(event.target.checked)}
-            aria-describedby="field-contact-notice"/>
-          I agree to share my WhatsApp number with the assigned field officer for this complaint.
-        </label>
-        {whatsappConsent&&<label>WhatsApp number with country code
-          <input name="contactPhone" type="tel" autoComplete="tel" maxLength={24} placeholder="+91XXXXXXXXXX" required/>
-        </label>}
-      </section>
       {review&&<section className="card panel intake-review" aria-live="polite">
         <h2 ref={reviewHeading} tabIndex={-1}>Review before submission</h2>
         <p>Review complete. Your complaint will be sent only when you select Submit complaint.</p>
@@ -140,6 +128,18 @@ function NewReport(){
             {['no-response','unresolved'].includes(outcome)&&<label>What remains unresolved?<textarea name="remaining" required minLength={10} maxLength={1000} rows={3}/></label>}
           </>}
         </>}
+      </section>}
+      {review&&<section className="card panel">
+        <h2>Contact for this complaint</h2>
+        <p id="field-contact-notice">The field officer assigned to this complaint may contact you for inspection or clarification. WhatsApp is optional. Your number is shared only with the assigned field officer if you agree below. You can view and respond to case updates in the portal.</p>
+        <label className="confirm">
+          <input type="checkbox" checked={whatsappConsent} onChange={event=>setWhatsappConsent(event.target.checked)}
+            aria-describedby="field-contact-notice"/>
+          I agree to share my WhatsApp number with the assigned field officer for this complaint.
+        </label>
+        {whatsappConsent&&<label>WhatsApp number with country code
+          <input name="contactPhone" type="tel" autoComplete="tel" maxLength={24} placeholder="+91XXXXXXXXXX" required/>
+        </label>}
       </section>}
       <ErrorNote message={error}/>
       {!review?<button key="review" type="submit" name="intent" value="review" className="btn outline" disabled={busy||aiBusy}>

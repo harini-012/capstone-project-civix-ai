@@ -1,5 +1,6 @@
+import {escalationAwaitingReply} from '../shared/escalation-reply.js';
 import {departmentStage} from '../shared/department-workflow.js';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {taskActivity,taskPriority,taskOrder} from './task-progress.js';
 import {scrypt, timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
@@ -120,30 +121,58 @@ export function registerDepartmentPortal(app,db,cookie){
     if(!context)return fail(res,404,'This task is unavailable in your department.');
     res.json(context);
   });
-  app.get(contextPath+'/contact',authorize,async(req,res)=>{
+  async function fieldContactContext(req){
+
     const user=req.departmentOfficer;
-    if(!isField(user))return fail(res,403,'Contact details are limited to the assigned field officer.');
+    if(!isField(user))return null;
     const {reference,id}=req.params;
     const item=await cases.findOne({reference,status:'In Progress',
       tasks:{$elemMatch:{...taskScope(id,user),status:{$nin:['Verified','Awaiting verification']},
         'workflow.stage':{$in:['field','inspected']}}}},{projection:{complaints:1}});
-    if(!item)return fail(res,404,'Contact details are unavailable for this assignment.');
-    const reports=await complaints.find({reference:{$in:item.complaints??[]},'fieldContact.method':{$in:['whatsapp','email']}},
-      {projection:{_id:0,reference:1,owner:1,fieldContact:1}}).limit(15).toArray();
-    const emailOwners=[...new Map(reports.filter(row=>row.owner&&row.fieldContact.method==='email')
-      .map(row=>[String(row.owner),row.owner])).values()];
-    const accounts=emailOwners.length?await users.find({_id:{$in:emailOwners},role:'citizen'},
-      {projection:{email:1}}).toArray():[];
-    const emails=new Map(accounts.map(row=>[String(row._id),row.email]));
-    const contacts=reports.flatMap(row=>{
-      const {method,phone,consentedAt}=row.fieldContact;
-      if(method==='whatsapp'&&consentedAt&&/^\+[1-9]\d{7,14}$/.test(phone??''))
-        return [{reference:row.reference,method,phone}];
-      const email=method==='email'?emails.get(String(row.owner)):null;
-      return typeof email==='string'&&/^[^\s@?&#]+@[^\s@?&#]+\.[^\s@?&#]+$/.test(email)
-        ?[{reference:row.reference,method:'email',email}]:[];
-    });
+    if(!item)return null;
+    const reports=await complaints.find({reference:{$in:item.complaints??[]},'fieldContact.method':'whatsapp'},
+      {projection:{_id:0,reference:1,fieldContact:1}}).limit(15).toArray();
+    return reports.flatMap(({reference,fieldContact:{phone,consentedAt}})=>
+      consentedAt&&/^\+[1-9]\d{7,14}$/.test(phone??'')?[{reference,phone}]:[]);
+  }
+
+  app.get(contextPath+'/contact',authorize,async(req,res)=>{
+    const contacts=await fieldContactContext(req);
+    if(!contacts)return fail(res,403,'Contact details are limited to the assigned field officer.');
     res.set('Cache-Control','private, no-store').json(contacts);
+  });
+
+  app.post(contextPath+'/visit',authorize,writeLimit,async(req,res)=>{
+    const contacts=await fieldContactContext(req);
+    if(!contacts)return fail(res,403,'Visit notices are limited to the assigned field officer.');
+    const contact=contacts.find(row=>row.reference===clean(req.body?.complaint));
+    if(!contact)return fail(res,404,'A contact channel is unavailable for this complaint.');
+    const day=clean(req.body?.day), time=clean(req.body?.time), summary=clean(req.body?.summary);
+    const canonical=day+'T'+time+':00';
+    const visit=new Date(canonical+'+05:30');
+    const valid=/^\d{4}-\d{2}-\d{2}$/.test(day)&&/^\d{2}:\d{2}$/.test(time)&&
+      Number.isFinite(+visit)&&new Date(+visit+19_800_000).toISOString().slice(0,19)===canonical;
+    if(!valid||+visit<=Date.now())return fail(res,400,'Choose a future date and time in IST.');
+    if(summary.length<10||summary.length>400)return fail(res,400,'Enter a public case summary of 10–400 characters.');
+
+    const {department}=req.departmentOfficer;
+    const {reference,id}=req.params;
+    const schedule=new Intl.DateTimeFormat('en-IN',{dateStyle:'long',timeStyle:'short',
+      timeZone:'Asia/Kolkata'}).format(visit)+' IST';
+    const message=[
+      'CIVIX AI | Citizen Grievance Services',
+      'Dear Citizen,',
+      'The '+department+' department has scheduled a field inspection for your complaint.',
+      'Complaint reference: '+contact.reference+'\nCase reference: '+reference+'\nCase summary: '+summary+'\nScheduled visit: '+schedule,
+      'To verify this notice or provide any additional details, sign in to the CIVIX AI portal and open your complaint using the reference above. Please do not share any passwords, OTPs or payment details.',
+      'Regards,\nField Services\n'+department+' | CIVIX AI'
+    ].join('\n\n');
+    res.set('Cache-Control','private, no-store');
+    const key=createHash('sha256').update(JSON.stringify([reference,id,contact.reference,canonical,summary])).digest('hex');
+    const record=await complaints.findOne({reference:contact.reference,'timeline.visitKey':key},{projection:{_id:1}});
+    if(!record)await complaints.updateOne({reference:contact.reference,'timeline.visitKey':{$ne:key}},
+      {$push:{timeline:{label:'Field inspection scheduled · '+schedule,at:new Date(),visitAt:visit,visitKey:key}}});
+    res.json({url:'https://wa.me/'+contact.phone.slice(1)+'?text='+encodeURIComponent(message)});
   });
 
   app.post(contextPath+'/summary',authorize,writeLimit,async(req,res)=>{
@@ -199,7 +228,7 @@ export function registerDepartmentPortal(app,db,cookie){
       tasks:{$elemMatch:taskScope(req.params.id,req.departmentOfficer)}});
     const task=item?.tasks.find(row=>belongsTo(row,req.params.id,req.departmentOfficer));
     const question=task?.questions?.find(row=>row.id===req.params.questionId&&row.department===department);
-    if(!question)return fail(res,404,'Information request not found for this department.');
+    if(!question||task.status==='Verified')return fail(res,404,'Information request not found for this department.');
     if(question.reply)return fail(res,409,'This request has already been answered.');
     const answer={...question,reply,repliedAt:new Date(),repliedBy:name};
     const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},{
@@ -220,7 +249,7 @@ export function registerDepartmentPortal(app,db,cookie){
     const task=item?.tasks.find(row=>belongsTo(row,id,user));
     const escalation=task?.escalations?.find(row=>row.since===since&&row.department===user.department);
     if(!escalation||task.status==='Verified')return fail(res,404,'Open escalation not found.');
-    if((escalation.replies??[]).length>=20)return fail(res,409,'This escalation reached its reply limit.');
+    if(!escalationAwaitingReply(escalation))return fail(res,409,'A reply has already been sent. Wait for a new request.');
     const reply={message,authorName:user.name,at:new Date()};
     const updated={...task,escalations:task.escalations.map(entry=>entry===escalation?
       {...entry,replies:[...(entry.replies??[]),reply]}:entry)};

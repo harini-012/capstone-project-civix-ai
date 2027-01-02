@@ -1,3 +1,4 @@
+import {escalationAwaitingReply} from '../../../shared/escalation-reply.js';
 import {departmentStage,workflowLabels} from '../../../shared/department-workflow.js';
 import {DepartmentQuestions} from '../DepartmentQuestions';
 import {priorities} from '../../../shared/priority.js';
@@ -14,7 +15,7 @@ const navigation=[
   ['/department/intake','Nodal inbox',ClipboardList],
   ['/department/field','Field work',MapPin],
   ['/department/review','ATR review',ShieldCheck],
-  ['/department/actions','Work actions',ClipboardList],
+  ['/department/verified','Verified cases',CheckCircle2],
   ['/department/escalations','Escalations',Bell],
 ];
 const oldestFirst=(a,b)=>(a.since??'').localeCompare(b.since??'')
@@ -47,18 +48,44 @@ function CitizenContact({task}){
     <h3>Contact the citizen</h3>
     <ErrorNote message={error}/>
     {!contacts&&!error&&<p role="status">Checking contact preferences…</p>}
-    {contacts?.length===0&&<p>No direct contact is available. Use the portal clarification option.</p>}
-    {contacts?.map(entry=>{
-      const text='Hello, I am the CIVIX field officer assigned to your complaint '+entry.reference+'. I am contacting you about a field follow-up.';
-      return <div className="inline-actions" key={entry.reference}>
-        <span>{entry.reference} · {entry.method==='whatsapp'?entry.phone:entry.email}</span>
-        {entry.method==='whatsapp'?
-          <a className="btn outline" target="_blank" rel="noopener noreferrer"
-            href={'https://wa.me/'+entry.phone.slice(1)+'?text='+encodeURIComponent(text)}>Open WhatsApp draft</a>:
-          <a className="btn outline" href={'mailto:'+encodeURIComponent(entry.email)+'?subject='+encodeURIComponent('CIVIX complaint '+entry.reference)+'&body='+encodeURIComponent(text)}>Open email draft</a>}
-      </div>;
-    })}
+    {contacts?.length===0&&<p>No WhatsApp consent is on file. Use the portal clarification option.</p>}
+    {contacts?.map(entry=><VisitNotice key={entry.reference} task={task} entry={entry}/>)}
   </section>;
+}
+
+function VisitNotice({task,entry}){
+  const [result,setResult]=useState(null);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function submit(event){
+    event.preventDefault();
+    setBusy(true);setError('');setResult(null);
+    const fields=Object.fromEntries(new FormData(event.currentTarget));
+    try{
+      setResult(await api(updatesPath(task).replace(/progress$/,'context/visit'),
+        {...fields,complaint:entry.reference}));
+    }catch(err){setError(err.message);}
+    finally{setBusy(false);}
+  }
+  return <form className="work-form" onSubmit={submit} onChange={()=>setResult(null)}>
+    <h4>{entry.reference} · WhatsApp visit notice</h4>
+    <p>Consented WhatsApp number · {entry.phone}</p>
+    <div className="work-form-row">
+      <label>Visit date (IST)<input type="date" name="day" required/></label>
+      <label>Visit time (IST)<input type="time" name="time" required/></label>
+    </div>
+    <label>Case summary for the citizen
+      <textarea name="summary" defaultValue={task.caseTitle} rows={3} minLength={10} maxLength={400} required/>
+    </label>
+    <ErrorNote message={error}/>
+    <button className="btn primary" disabled={busy||Boolean(result)}>
+      {busy?'Saving…':'Schedule and prepare WhatsApp notice'}
+    </button>
+    {result?.url&&<div>
+      <p role="status">Visit scheduled. Open WhatsApp and send the prepared notice.</p>
+      <a className="btn outline" href={result.url} target="_blank" rel="noopener noreferrer">Open WhatsApp notice</a>
+    </div>}
+  </form>;
 }
 
 function TaskContext({task}){
@@ -232,7 +259,8 @@ function EscalationPanel({task,onUpdate}){
     {notice&&<p className="success" role="status">{notice}</p>}
     {items.map((entry,index)=>{
       const key=entry.since||entry.at||String(index);
-      const replying=openReply===key;
+      const mayReply=active&&escalationAwaitingReply(entry);
+      const replying=mayReply&&openReply===key;
       return <article key={key} className="escalation-item">
         <header>
           <strong>{entry.subject||'Officer escalation'}</strong>
@@ -247,7 +275,8 @@ function EscalationPanel({task,onUpdate}){
           <small>{date(item.at)}</small>
           <p className="preserve">{item.message}</p>
         </div>)}
-        {active&&!replying&&<button type="button" className="btn primary escalation-reply-btn"
+        {entry.followUp&&<p className="preserve"><strong>Follow-up request</strong> · {entry.followUp.message}</p>}
+        {mayReply&&!replying&&<button type="button" className="btn primary escalation-reply-btn"
           onClick={()=>{setOpenReply(key);setError('');setNotice('');}}>Reply</button>}
         {active&&replying&&<form className="work-form" onSubmit={event=>reply(event,entry)}>
           <label>Your reply to the grievance officer
@@ -263,7 +292,7 @@ function EscalationPanel({task,onUpdate}){
   </section>;
 }
 
-function DepartmentTask({task,duty,showEscalations,showActions,onUpdate,onAssigned}){
+function DepartmentTask({task,duty,showEscalations,onUpdate,onAssigned}){
   const [view,setView]=useState(null);
   const [action,setAction]=useState('progress');
   const [findings,setFindings]=useState('');
@@ -277,7 +306,7 @@ function DepartmentTask({task,duty,showEscalations,showActions,onUpdate,onAssign
   const stage=departmentStage(task);
   const replacesDemo=task.status==='Awaiting verification'&&task.evidence?.demo===true;
   const slaHoursLeft=task.slaDueAt?Math.ceil((+new Date(task.slaDueAt)-Date.now())/3600000):null;
-  const actionable=task.caseStatus==='In Progress'&&task.status!=='Verified';
+  const actionable=canActOn(task,duty);
   const canEdit=field&&task.caseStatus==='In Progress'&&stage==='inspected';
   const submittedForReview=field&&(stage==='atr'||stage==='verification'||task.status==='Verified');
   const reviewing=!field&&stage==='atr';
@@ -314,12 +343,13 @@ function DepartmentTask({task,duty,showEscalations,showActions,onUpdate,onAssign
     <TaskContext task={task}/>
     {field&&task.caseStatus==='In Progress'&&['field','inspected'].includes(stage)&&<CitizenContact task={task}/>}
     {task.workflow?.inspection&&<p className="auth-note"><strong>Inspection:</strong> {task.workflow.inspection.note}</p>}
-    {task.workflow?.history?.length>0&&<details><summary>Department decisions</summary>
+    {!field&&task.workflow?.history?.length>0&&<details><summary>Department decisions</summary>
       <ul>{task.workflow.history.map((event,index)=><li key={index}>{event.label} · {staffName(event.by)}{event.note?' · '+event.note:''}</li>)}</ul>
     </details>}
     <DepartmentQuestions task={task} reference={task.caseReference} role="department" open={false}
       onChange={questions=>onUpdate({...task,questions})}/>
     <Activity task={task}/>
+    {actionable&&<div className="task-actions"><button type="button" className="btn primary" onClick={()=>setView('form')}>Take action</button></div>}
   </>;
 
   const formBody=<>
@@ -382,7 +412,8 @@ function DepartmentTask({task,duty,showEscalations,showActions,onUpdate,onAssign
     <div className="inline-actions"><span className="work-priority department-stage">{workflowLabels[stage]}</span>
       <Status value={stage==='intake'?'Awaiting acceptance':stage==='accepted'?'Unassigned':replacesDemo?'Unassigned':task.status}/></div>
     {task.workflow?.workerName&&<p><strong>Field officer:</strong> {staffName(task.workflow.workerName)} · {task.workflow.unit}</p>}
-    {task.slaDueAt&&<p><strong>Department SLA target:</strong> {date(task.slaDueAt)}
+    {task.status==='Verified'&&<p>{task.caseStatus==='Resolved'?'Case closed':'Task verified · Case open'}</p>}
+    {task.slaDueAt&&task.status!=='Verified'&&<p><strong>Department SLA target:</strong> {date(task.slaDueAt)}
       {task.caseStatus==='In Progress'&&task.status!=='Verified'&&
         (slaHoursLeft>0?' · '+slaHoursLeft+' hours remaining':' · Overdue')}
     </p>}
@@ -390,7 +421,7 @@ function DepartmentTask({task,duty,showEscalations,showActions,onUpdate,onAssign
       <div><strong>Reported location</strong><p>{task.location||'Location not recorded'}</p></div>
       <div><strong>Last activity</strong><p>{task.since?date(task.since):'No activity recorded'}</p></div>
     </div>
-    {task.questions?.some(question=>!question.reply)&&<p className="inactivity-alert">Grievance Officer requested more information</p>}
+    {actionable&&task.questions?.some(question=>!question.reply)&&<p className="inactivity-alert">Grievance Officer requested more information</p>}
     {showEscalations&&escalationCount>0&&<div className="escalation-banner">
       <p><strong>Grievance officer escalation</strong> · {escalationCount} {escalationCount===1?'message':'messages'}</p>
       <button type="button" className="btn primary" onClick={()=>setView('escalation')}>View escalations</button>
@@ -398,9 +429,7 @@ function DepartmentTask({task,duty,showEscalations,showActions,onUpdate,onAssign
     {task.returnReason&&<p className="inactivity-alert">{stage==='reroute'?'Returned for rerouting':'Returned for correction'} · {task.returnReason}</p>}
     {notice&&<p className="success" role="status">{notice}</p>}
     <div className="task-actions">
-      {showActions&&actionable
-        ? <button type="button" className="btn primary" onClick={()=>setView('form')}>{actionLabel}</button>
-        : <button type="button" className="btn primary" onClick={()=>setView('details')}>View open case</button>}
+      <button type="button" className="btn primary" onClick={()=>setView('details')}>{task.status==='Verified'?'View verified record':'View open case'}</button>
     </div>
     {activeView&&<WorkDialog title={dialogTitle} subtitle={task.caseReference+' · '+task.title}
       onClose={()=>setView(null)}>
@@ -511,18 +540,20 @@ export default function DepartmentWorkspace(){
   const statusOf=task=>task.evidence?.demo&&task.status==='Awaiting verification'?'Assigned':task.status;
   const sectionTasks=tasks.filter(task=>{
     const stage=departmentStage(task);
-    if(section==='actions')return canActOn(task,account.duty);
+    if(section==='verified')return task.status==='Verified';
+    if(task.status==='Verified')return false;
     if(section==='intake')return ['intake','accepted','reroute'].includes(stage);
     if(section==='field')return ['field','inspected'].includes(stage);
     if(section==='review')return ['atr','verification'].includes(stage);
     if(section==='escalations')return task.escalations?.length>0;
     return true;
   });
+  if(section==='actions')return <Navigate to={account.duty==='field'?'/department/field':'/department/intake'} replace/>;
   if(account.duty==='field'&&section==='escalations')return <Navigate to="/department" replace/>;
   const filtered=sectionTasks.filter(task=>(!status||statusOf(task)===status)&&(!priority||task.priority===priority)
     &&[task.title,task.caseReference,task.location].some(value=>value?.toLowerCase().includes(query.trim().toLowerCase())));
   const ordered=[...filtered].sort((a,b)=>priorities.indexOf(a.priority)-priorities.indexOf(b.priority)||oldestFirst(a,b));
-  const renderTask=task=><DepartmentTask key={task.caseReference+task.id} task={task} duty={account.duty} showEscalations={section==='escalations'} showActions={section==='actions'} onAssigned={setAssignment}
+  const renderTask=task=><DepartmentTask key={task.caseReference+task.id} task={task} duty={account.duty} showEscalations={section==='escalations'} onAssigned={setAssignment}
     onUpdate={updated=>setTasks(rows=>rows.map(row=>row.id===updated.id&&row.caseReference===updated.caseReference?updated:row))}/>;
 
   return <Portal user={account} logout={logout} workspace={account.department} accountLabel="Department officer"
