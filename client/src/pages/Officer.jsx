@@ -5,7 +5,7 @@ import {priorities,normalizePriority} from '../../../shared/priority.js';
 import {Activity,Priority,WorkDetails,WorkDialog} from '../CaseActivity';
 import React, {useEffect,useState} from 'react';
 import {Link,Routes,Route,Navigate,useParams,useNavigate,useLocation,useSearchParams} from 'react-router-dom';
-import {Building2,ChevronRight,ClipboardList,FilePlus2,FolderOpen,LayoutDashboard,ShieldCheck,Bell} from 'lucide-react';
+import {Building2,ChevronRight,ClipboardList,FilePlus2,FolderOpen,LayoutDashboard,ShieldCheck,Bell,CheckCircle2} from 'lucide-react';
 import {api,date} from '../api';
 import {ErrorNote,Heading,Portal,Status} from '../components';
 import ClarificationHistory from '../ClarificationHistory';
@@ -132,6 +132,7 @@ function ComplaintReview({account}){
   const [reportRevision,setReportRevision]=useState(0);
   const result=useOfficerData(endpoint('complaints',ref),reportRevision);
   const [asking,setAsking]=useState(false);
+  const [followAssignment,setFollowAssignment]=useState(null);
   const [suggestion,setSuggestion]=useState(null);
   const [suggestionLoading,setSuggestionLoading]=useState(true);
   const [suggestionUnavailable,setSuggestionUnavailable]=useState(false);
@@ -165,7 +166,7 @@ function ComplaintReview({account}){
         setReportRevision(value=>value+1);
       }else if(action==='follow'){
         await request(endpoint('cases',fields.case)+'/follow-up',{complaint:ref,title:fields.title,department:fields.department});
-        navigate('/officer'+endpoint('cases',fields.case));
+        setFollowAssignment({reference:fields.case,department:fields.department});
       }else if(action==='create'){
         const item=await request('/cases',{complaint:ref});
         navigate('/officer/tasks/'+encodeURIComponent(item.reference),{state:{department:fields.department,taskTitle:fields.title}});
@@ -196,6 +197,13 @@ function ComplaintReview({account}){
     return <>
       <Link className="back" to={report.scope==='internal'?'/officer/internal':'/officer/complaints'}>← {report.scope==='internal'?'Unresolved internal issues':'Incoming complaints'}</Link>
       <Heading title={report.title} subtitle={report.reference+' · '+date(report.createdAt)} action={<Status value={report.status}/>}/>
+      {followAssignment&&<WorkDialog title="Assignment sent" subtitle={followAssignment.reference}
+        onClose={()=>navigate('/officer'+endpoint('cases',followAssignment.reference))}>
+        <div className="assignment-confirmation"><CheckCircle2 size={52} aria-hidden="true"/>
+          <p>Follow-up assigned to <strong>{followAssignment.department}</strong>.</p>
+          <Link className="btn primary" to={'/officer'+endpoint('cases',followAssignment.reference)}>Open case record</Link>
+        </div>
+      </WorkDialog>}
       <div className="officer-guided-grid">
         <section className="card panel">
           <h2>Complaint details</h2>
@@ -343,7 +351,6 @@ function Workspace(){
   }
   return <Content result={result}>{item=>{
     const verified=item.tasks.filter(row=>row.status==='Verified').length;
-    const complete=item.tasks.length>0&&verified===item.tasks.length;
     return <>
       <Link className="back" to="/officer/cases">← Cases</Link>
       <Heading title={item.title} subtitle={item.reference} action={<Status value={item.status}/>}/>
@@ -394,7 +401,7 @@ function Workspace(){
           subtitle={row.department+' · '+item.reference} onClose={()=>setTaskPreview(null)}>
           <div className="inline-actions"><Priority value={item.priority}/><Status value={row.status}/></div>
           <DepartmentQuestions task={{...row,questions:questionUpdates[row.id]??row.questions}}
-            reference={item.reference} role="officer" open={item.status==='In Progress'}
+            reference={item.reference} role="officer" open={item.status==='In Progress'&&row.status!=='Verified'}
             onChange={questions=>setQuestionUpdates(previous=>({...previous,[row.id]:questions}))}/>
           <Activity task={row}/>
         </WorkDialog>)}
@@ -403,10 +410,7 @@ function Workspace(){
         <details><summary>Case timeline</summary><ol className="timeline">
           {item.timeline.map((entry,index)=><li key={index}><strong>{entry.label}</strong><small>{date(entry.at)}</small></li>)}
         </ol></details>
-        {item.status==='In Progress'&&<div className="officer-next">
-          <p>{complete?'All assigned tasks have been verified.':'Close this case after all assigned tasks are verified.'}</p>
-          <button className="btn primary" disabled={busy||!complete} onClick={()=>act('/close',{},'Case closed.')}>Close case</button>
-        </div>}
+
       </section>
     </>;
   }}</Content>;
@@ -435,6 +439,7 @@ function TaskWorkspace({account}){
   const [busy,setBusy]=useState(false);
   const [reassign,setReassign]=useState('');
   const [correct,setCorrect]=useState('');
+  const [assignment,setAssignment]=useState('');
   const [notice,setNotice]=useState('');
   async function act(suffix,data,message){
     setBusy(true);setError('');setNotice('');
@@ -443,7 +448,8 @@ function TaskWorkspace({account}){
       setRevision(value=>value+1);
       if(suffix.endsWith('/reassign'))setReassign('');
       if(suffix.endsWith('/title'))setCorrect('');
-      setNotice(message||'Case updated.');
+      if(suffix==='/tasks'||suffix.endsWith('/reassign'))setAssignment(data.department);
+      else setNotice(message||'Case updated.');
     }
     catch(err){setError(err.message);}
     finally{setBusy(false);}
@@ -453,6 +459,10 @@ function TaskWorkspace({account}){
     <Heading title={item.title} subtitle={item.reference+' · Task assignment'} action={<Status value={item.status}/>}/>
     <ErrorNote message={error}/>
     {notice&&<p className="success" role="status">{notice}</p>}
+    {assignment&&<WorkDialog title="Assignment sent" subtitle={item.reference} onClose={()=>setAssignment('')}>
+      <div className="assignment-confirmation"><CheckCircle2 size={52} aria-hidden="true"/><p>Assigned to <strong>{assignment}</strong>.</p>
+        <button type="button" className="btn primary" onClick={()=>setAssignment('')}>Done</button></div>
+    </WorkDialog>}
     <section className="card panel">
       <div className="panel-head">
         <h2>Departmental tasks ({item.tasks.length})</h2>
@@ -517,9 +527,48 @@ function TaskWorkspace({account}){
 
 function Verification(){
   const result=useOfficerData('/verification');
+  const [revision,setRevision]=useState(0);
+  const ready=useOfficerData('/verification/ready-to-close',revision);
   const {state}=useLocation();
-  return <><Heading title="Verification queue" subtitle="Review completed work submitted by a department."/>
+  const navigate=useNavigate();
+  const [selected,setSelected]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const candidate=selected??state?.closeCandidate;
+  function dismiss(){
+    setSelected(null);
+    setError('');
+    if(state?.closeCandidate)navigate('/officer/verification',{replace:true,state:{result:state.result}});
+  }
+  async function closeCase(){
+    if(busy)return;
+    setBusy(true);setError('');
+    try{
+      await request(endpoint('cases',candidate.reference)+'/close',{});
+      setSelected(null);
+      setRevision(value=>value+1);
+      navigate('/officer/verification',{replace:true,state:{result:'Case closed. The citizen can now see the closure.'}});
+    }catch(err){setError(err.message);}
+    finally{setBusy(false);}
+  }
+  return <><Heading title="Verification queue" subtitle="Review completed work and close fully verified cases."/>
     {state?.result&&<p className="success" role="status">{state.result}</p>}
+    {candidate&&<WorkDialog title="Do you want to close this case?"
+      subtitle={candidate.title+' · '+candidate.reference} onClose={dismiss}>
+      <p>All department tasks have been verified. The citizen will see Case closed after you confirm.</p>
+      <ErrorNote message={error}/>
+      <div className="inline-actions">
+        <button type="button" className="btn primary" disabled={busy} onClick={closeCase}>{busy?'Closing…':'Yes, close case'}</button>
+        <button type="button" className="btn outline" disabled={busy} onClick={dismiss}>Keep open</button>
+      </div>
+    </WorkDialog>}
+    <Content result={ready}>{rows=>rows.length>0&&<section className="card panel">
+      <h2>Ready to close ({rows.length})</h2>
+      <div className="report-list">{rows.map(row=><div key={row.reference} className="report-row">
+        <div><strong>{row.title}</strong><small>{row.reference} · All tasks verified</small></div>
+        <button type="button" className="btn outline" onClick={()=>setSelected(row)}>Close case</button>
+      </div>)}</div>
+    </section>}</Content>
     <Content result={result}>{rows=><section className="card panel">
       <h2>Ready to verify ({rows.length})</h2>
       {rows.length?<div className="report-list">{rows.map(row=><Link key={row.caseReference+row.id} className="report-row"
@@ -544,9 +593,10 @@ function VerifyTask(){
     if(busy)return;
     setBusy(true);setError('');
     try{
-      await request(path+'/tasks/'+encodeURIComponent(taskId),{action,note});
+      const response=await request(path+'/tasks/'+encodeURIComponent(taskId),{action,note});
       navigate('/officer/verification',{replace:true,state:{
-        result:action==='verify'?'Evidence verified.':'Task returned to the department.'
+        result:action==='verify'?(response.readyForClosure?'All tasks verified.':'Evidence verified. Other tasks remain open.'):'Task returned to the department.',
+        closeCandidate:response.readyForClosure?{reference:ref,title:result.data.title}:null
       }});
     }catch(err){setError(err.message);}
     finally{setBusy(false);}

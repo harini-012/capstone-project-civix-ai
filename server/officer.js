@@ -1,3 +1,4 @@
+import {escalationAwaitingReply} from '../shared/escalation-reply.js';
 import {priorities, normalizePriority} from '../shared/priority.js';
 import {taskActivity,taskPriority,taskOrder} from './task-progress.js';
 import {randomBytes, scrypt, timingSafeEqual} from 'node:crypto';
@@ -35,7 +36,7 @@ const readyForVerification = task => task?.status === 'Awaiting verification'
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const error = (res, status, message) => res.status(status).json({error:message});
 const reference = () => 'CASE-' + randomBytes(6).toString('hex').toUpperCase();
-const summary = {photo:0, owner:0};
+const summary = {photo:0, owner:0, fieldContact:0};
 const event = label => ({label, at:new Date()});
 const limit = rateLimit({windowMs:15*60_000,limit:20,
   handler:(_req,res)=>error(res,429,'Too many attempts. Try again later.')});
@@ -105,19 +106,30 @@ export async function installOfficer(app, db, cookie) {
       waiting:waiting.reduce((total,item)=>total+item.tasks.filter(readyForVerification).length,0),
       clarificationWaiting:totals.Waiting??0,clarificationReplied:totals.Replied??0});
   });
+  async function reporterProfiles(rows){
+    const ids=[...new Map(rows.filter(row=>row.owner).map(row=>[String(row.owner),row.owner])).values()];
+    const records=ids.length?await users.find({_id:{$in:ids},role:'citizen'},
+      {projection:{name:1,createdAt:1}}).toArray():[];
+    return new Map(records.map(row=>[String(row._id),{
+      name:clean(row.name).split(/\s+/)[0]||'Citizen',accountOnFile:true,registeredAt:row.createdAt
+    }]));
+  }
   app.get('/api/officer/complaints',officer,async(_req,res)=>{
-    const rows=await complaints.find(_req.query.scope==='internal'?{scope:'internal'}:{scope:{$ne:'internal'}}, {projection:summary}).sort({createdAt:-1}).limit(200).toArray();
+    const rows=await complaints.find(_req.query.scope==='internal'?{scope:'internal'}:{scope:{$ne:'internal'}}, {projection:{photo:0,fieldContact:0}}).sort({createdAt:-1}).limit(200).toArray();
     const linked=await cases.find({complaints:{$in:rows.map(row=>row.reference)}},
       {projection:{reference:1,complaints:1,status:1,reviewedComplaints:1}}).toArray();
     const membership=new Map(linked.flatMap(item=>item.complaints.map(ref=>[ref,item])));
-    res.json(rows.map(row=>({...row,caseReference:membership.get(row.reference)?.reference,
+    const profiles=await reporterProfiles(rows);
+    res.json(rows.map(({owner,...row})=>({...row,reporter:profiles.get(String(owner))??null,caseReference:membership.get(row.reference)?.reference,
       status:membership.get(row.reference)?.status??row.status,needsReview:Boolean(row.review&&!membership.get(row.reference)?.reviewedComplaints?.includes(row.reference))})));
   });
   app.get('/api/officer/complaints/:ref',officer,async(req,res)=>{
-    const report=await complaints.findOne({reference:req.params.ref},{projection:{owner:0,'photo.data':0}});
-    if(!report)return error(res,404,'Complaint not found.');
+    const record=await complaints.findOne({reference:req.params.ref},{projection:{'photo.data':0,fieldContact:0}});
+    if(!record)return error(res,404,'Complaint not found.');
+    const {owner,...report}=record;
+    const reporter=(await reporterProfiles([record])).get(String(owner))??null;
     const linked=await cases.findOne({complaints:report.reference},{projection:{reference:1,status:1,reviewedComplaints:1}});
-    res.json({...report,caseReference:linked?.reference,status:linked?.status??report.status,suggestedDepartment:ruleDepartment(report.title||'')||ruleDepartment(report.description||''),hasPhoto:Boolean(report.photo),needsReview:Boolean(report.review&&!linked?.reviewedComplaints?.includes(report.reference))});
+    res.json({...report,reporter,caseReference:linked?.reference,status:linked?.status??report.status,suggestedDepartment:ruleDepartment(report.title||'')||ruleDepartment(report.description||''),hasPhoto:Boolean(report.photo),needsReview:Boolean(report.review&&!linked?.reviewedComplaints?.includes(report.reference))});
   });
   app.post('/api/officer/complaints/:ref/clarifications',officer,async(req,res)=>{
     const reference=req.params.ref;
@@ -259,10 +271,23 @@ export async function installOfficer(app, db, cookie) {
   });
   app.post('/api/officer/cases/:ref/tasks/:id/escalation/:action',officer,limit,async(req,res)=>{
     const {ref,id,action}=req.params;
-    if(!['draft','send'].includes(action))return error(res,404,'Escalation action not found.');
+    if(!['draft','send','follow-up'].includes(action))return error(res,404,'Escalation action not found.');
     const item=await cases.findOne({reference:ref,status:'In Progress'});
     const task=item?.tasks.find(row=>row.id===id);
-    if(!task)return error(res,404,'Open task not found.');
+    if(!task||task.status==='Verified')return error(res,404,'Open task not found.');
+    if(action==='follow-up'){
+      const entry=currentEscalation(task,clean(req.body?.since));
+      const message=clean(req.body?.message);
+      if(!entry||escalationAwaitingReply(entry))return error(res,409,'Wait for the current request to be answered.');
+      if(message.length<8||message.length>700)return error(res,400,'Enter a follow-up of 8–700 characters.');
+      const followUp={message,at:new Date(),afterReplies:entry.replies.length};
+      const tasks=item.tasks.map(row=>row.id===id?{...row,escalations:row.escalations.map(
+        escalation=>escalation===entry?{...escalation,followUp}:escalation)}:row);
+      const result=await cases.updateOne({_id:item._id,status:'In Progress',revision:item.revision},
+        {$set:{tasks},$inc:{revision:1},$push:{timeline:event('Grievance officer requested a further escalation reply')}});
+      if(!result.modifiedCount)return error(res,409,'The case changed. Refresh and retry.');
+      return res.json({ok:true});
+    }
     const {since,inactive}=taskActivity(item,task);
     if(!inactive||currentEscalation(task,since))return error(res,409,'This task no longer needs a new escalation. Refresh the department page.');
     if(action==='draft'){
@@ -316,6 +341,15 @@ export async function installOfficer(app, db, cookie) {
     if(!item)return error(res,404,'Attachment not found.');
     res.set('Cache-Control','private, no-store').type(file.type).send(Buffer.from(file.data.buffer));
   });
+  const readyToClose={
+    status:'In Progress','tasks.0':{$exists:true},
+    tasks:{$not:{$elemMatch:{status:{$ne:'Verified'}}}}
+  };
+  app.get('/api/officer/verification/ready-to-close',officer,async(_req,res)=>{
+    const rows=await cases.find(readyToClose,{projection:{_id:0,reference:1,title:1}})
+      .sort({createdAt:-1}).limit(200).toArray();
+    res.json(rows);
+  });
   app.get('/api/officer/verification',officer,async(_req,res)=>{
     const rows=await cases.find({status:'In Progress','tasks.status':'Awaiting verification'},
       {projection:{reference:1,title:1,tasks:1}}).toArray();
@@ -327,8 +361,11 @@ export async function installOfficer(app, db, cookie) {
     const item=await cases.findOne({reference:req.params.ref});
     if(!item)return error(res,404,'Case not found.');
     const reports=await complaints.find({reference:{$in:item.complaints}},
-      {projection:{reference:1,title:1,location:1}}).toArray();
-    res.json({...item,reports});
+      {projection:{reference:1,title:1,location:1,owner:1,createdAt:1}}).toArray();
+    const profiles=await reporterProfiles(reports);
+    res.json({...item,reports:reports.map(({owner,...report})=>({
+      ...report,reporter:profiles.get(String(owner))??null
+    }))});
   });
   app.post('/api/officer/cases',officer,async(req,res)=>{
     const complaint=clean(req.body?.complaint);
@@ -457,10 +494,11 @@ export async function installOfficer(app, db, cookie) {
       ...(action==='return'?{returnReason:note,returnedAt:new Date(),...(row.workflow?{workflow:{...row.workflow,stage:'inspected'}}:{})}:{}),
       ...(action==='verify'?{verifiedAt:new Date(),verifiedBy:req.officer._id}:{})
     }:row);
+    const readyForClosure=action==='verify'&&tasks.every(row=>row.status==='Verified');
     const result=await cases.updateOne({_id:item._id,revision:item.revision,status:'In Progress'},
       {$set:{tasks},$push:{timeline:event(task.title+' — '+status)},$inc:{revision:1}});
     if(!result.modifiedCount)return error(res,409,'Another officer updated this case. Refresh and retry.');
-    res.json({ok:true});
+    res.json({ok:true,readyForClosure});
   });
   app.post('/api/officer/cases/:ref/follow-up',officer,async(req,res)=>{
     const complaint=clean(req.body?.complaint);
@@ -480,10 +518,9 @@ export async function installOfficer(app, db, cookie) {
     res.status(201).json({ok:true});
   });
   app.post('/api/officer/cases/:ref/close',officer,async(req,res)=>{
-    const result=await cases.updateOne({
-      reference:req.params.ref,status:'In Progress','tasks.0':{$exists:true},
-      tasks:{$not:{$elemMatch:{status:{$ne:'Verified'}}}}
-    },{$set:{status:'Resolved',closedAt:new Date()},$push:{timeline:event('Case resolved after verification')},$inc:{revision:1}});
+    const closure=event('Case closed after verification');
+    const result=await cases.updateOne({...readyToClose,reference:req.params.ref},
+      {$set:{status:'Resolved',closedAt:closure.at},$push:{timeline:closure},$inc:{revision:1}});
     if(!result.modifiedCount)return error(res,409,'Verify every assigned task before closing this case.');
     res.json({ok:true});
   });
