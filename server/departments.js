@@ -120,6 +120,32 @@ export function registerDepartmentPortal(app,db,cookie){
     if(!context)return fail(res,404,'This task is unavailable in your department.');
     res.json(context);
   });
+  app.get(contextPath+'/contact',authorize,async(req,res)=>{
+    const user=req.departmentOfficer;
+    if(!isField(user))return fail(res,403,'Contact details are limited to the assigned field officer.');
+    const {reference,id}=req.params;
+    const item=await cases.findOne({reference,status:'In Progress',
+      tasks:{$elemMatch:{...taskScope(id,user),status:{$nin:['Verified','Awaiting verification']},
+        'workflow.stage':{$in:['field','inspected']}}}},{projection:{complaints:1}});
+    if(!item)return fail(res,404,'Contact details are unavailable for this assignment.');
+    const reports=await complaints.find({reference:{$in:item.complaints??[]},'fieldContact.method':{$in:['whatsapp','email']}},
+      {projection:{_id:0,reference:1,owner:1,fieldContact:1}}).limit(15).toArray();
+    const emailOwners=[...new Map(reports.filter(row=>row.owner&&row.fieldContact.method==='email')
+      .map(row=>[String(row.owner),row.owner])).values()];
+    const accounts=emailOwners.length?await users.find({_id:{$in:emailOwners},role:'citizen'},
+      {projection:{email:1}}).toArray():[];
+    const emails=new Map(accounts.map(row=>[String(row._id),row.email]));
+    const contacts=reports.flatMap(row=>{
+      const {method,phone,consentedAt}=row.fieldContact;
+      if(method==='whatsapp'&&consentedAt&&/^\+[1-9]\d{7,14}$/.test(phone??''))
+        return [{reference:row.reference,method,phone}];
+      const email=method==='email'?emails.get(String(row.owner)):null;
+      return typeof email==='string'&&/^[^\s@?&#]+@[^\s@?&#]+\.[^\s@?&#]+$/.test(email)
+        ?[{reference:row.reference,method:'email',email}]:[];
+    });
+    res.set('Cache-Control','private, no-store').json(contacts);
+  });
+
   app.post(contextPath+'/summary',authorize,writeLimit,async(req,res)=>{
     const context=await taskContext(req);
     if(!context)return fail(res,404,'This task is unavailable in your department.');
@@ -228,7 +254,7 @@ export function registerDepartmentPortal(app,db,cookie){
     let label;
     if(action==='accept'&&!isField(user)&&stage==='intake'){
       workflow.stage='accepted';label='Jurisdiction accepted by '+task.department;
-    }else if(action==='reroute'&&!isField(user)&&['intake','accepted'].includes(stage)&&note.length>=8){
+    }else if(action==='reroute'&&!isField(user)&&['intake','accepted'].includes(stage)&&!workflow.workerId&&note.length>=8){
       workflow.stage='reroute';workflow.jurisdictionReason=note;status='Returned';label='Department requested rerouting';
     }else if(action==='assign'&&!isField(user)&&stage==='accepted'&&ObjectId.isValid(req.body?.worker)){
       const worker=await users.findOne({_id:new ObjectId(req.body.worker),role,department:user.department,

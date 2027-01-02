@@ -4,13 +4,13 @@ import {departments} from '../shared/departments.js';
 
 const departmentAccounts = departments.map(department => ({
   email: department.toLowerCase().replace(/ & /g, ' ').replaceAll(' ', '_') + '@example.com',
-  name: department + ' Demo Officer',
+  name: department + ' Officer',
   role: 'department-officer',
   department,
 }));
 const accounts = [...departmentAccounts, {
   email: 'grievance_officer@example.com',
-  name: 'Demo Grievance Officer',
+  name: 'Grievance Officer',
   role: 'grievance-officer',
 }];
 

@@ -56,7 +56,7 @@ app.use(express.json({ limit: '3mb' }));
 const fail = (res, status, error) => res.status(status).json({ error });
 const clean = value => (typeof value === 'string' ? value.trim() : '');
 
-const visible = ({ _id, owner, photo, ...report }) => ({
+const visible = ({ _id, owner, photo, fieldContact, ...report }) => ({
   ...report,
   hasPhoto: Boolean(photo),
 });
@@ -323,6 +323,14 @@ app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
     internal=fields;
   }
 
+  let fieldContact={method:'email'};
+  if(req.body.whatsappConsent===true){
+    const phone=clean(req.body.contactPhone).replace(/[ ()-]/g,'');
+    if(!/^\+[1-9]\d{7,14}$/.test(phone))
+      return fail(res,400,'Enter a WhatsApp number with country code, for example +91 followed by your 10-digit number.');
+    fieldContact={method:'whatsapp',phone,consentedAt:new Date()};
+  }
+
   const at = new Date();
   const report = {
     owner: req.user._id,
@@ -331,7 +339,7 @@ app.post('/api/complaints', citizen, writeLimit, async (req, res) => {
     description,
     location,
     pin,
-    photo,scope,...(internal?{internal}:{}),
+    photo,scope,fieldContact,...(internal?{internal}:{}),
     intake:{scope:review.scope,photoMatch:review.photoMatch},
     status: 'Submitted',
     createdAt: at,

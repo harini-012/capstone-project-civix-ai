@@ -24,6 +24,7 @@ function NewReport(){
   const reviewHeading=useRef(null);
   useEffect(()=>{if(review)reviewHeading.current?.focus();},[review]);
   const [hasPhoto,setHasPhoto]=useState(false);
+  const [whatsappConsent,setWhatsappConsent]=useState(false);
   const [scope,setScope]=useState('');
   const [reported,setReported]=useState('');
   const [outcome,setOutcome]=useState('');
@@ -58,7 +59,8 @@ function NewReport(){
         return;
       }
       const report=await api('/complaints',{...payload,intakeToken:review.token,scope,
-        internal:fields,confirmPhoto:fields.confirmPhoto==='on'});
+        internal:fields,confirmPhoto:fields.confirmPhoto==='on',whatsappConsent,
+        ...(whatsappConsent?{contactPhone:fields.contactPhone}:{})});
       navigate('/citizen/complaints/'+report.reference,{state:{submitted:true}});
     }
     catch(err){setError(err.message);if(err.status===409)setReview(null);}finally{setBusy(false);}
@@ -90,6 +92,18 @@ function NewReport(){
           <button className="btn outline" type="button" onClick={()=>{fileInput.current.value='';setHasPhoto(false);setReview(null);}}>Remove photo</button>
         </div>}
       </div>
+      <section className="card panel">
+        <h2>Contact for this complaint</h2>
+        <p id="field-contact-notice">The field officer assigned to this complaint may contact you for inspection or clarification. If you leave WhatsApp off, they can use your registered email. Your number is optional and is shared only with the assigned field officer if you agree below.</p>
+        <label className="confirm">
+          <input type="checkbox" checked={whatsappConsent} onChange={event=>setWhatsappConsent(event.target.checked)}
+            aria-describedby="field-contact-notice"/>
+          I agree to share my WhatsApp number with the assigned field officer for this complaint.
+        </label>
+        {whatsappConsent&&<label>WhatsApp number with country code
+          <input name="contactPhone" type="tel" autoComplete="tel" maxLength={24} placeholder="+91XXXXXXXXXX" required/>
+        </label>}
+      </section>
       {review&&<section className="card panel intake-review" aria-live="polite">
         <h2 ref={reviewHeading} tabIndex={-1}>Review before submission</h2>
         <p>Review complete. Your complaint will be sent only when you select Submit complaint.</p>

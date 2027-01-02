@@ -115,7 +115,7 @@ function Listing({type}){
           : <p>No matching cases.</p>;
         return filtered.length ? <div className="report-list">{filtered.map(row=><Link className="report-row" key={row.reference}
           to={'/officer'+endpoint(complaints?'complaints':type,row.reference)}>
-          <div><strong>{row.title}</strong><small>{row.reference} · {row.location||date(row.createdAt)}</small></div>
+          <div><strong>{row.title}</strong><small>{row.reference} · {row.location||date(row.createdAt)}</small><small>Reporter: {row.reporter?.name||'Account unavailable'}</small></div>
           <div className="officer-row-status">
             <Status value={row.needsReview?'Review requested':
               !row.caseReference&&row.clarifications?.at(-1)?.status==='Waiting'?'Waiting for citizen':
@@ -199,6 +199,11 @@ function ComplaintReview({account}){
       <div className="officer-guided-grid">
         <section className="card panel">
           <h2>Complaint details</h2>
+          <dl className="work-facts">
+            <div><dt>Reporter</dt><dd>{report.reporter?.name||'Account unavailable'}</dd></div>
+            <div><dt>Account check</dt><dd>{report.reporter?.accountOnFile?'Citizen account on file':'Citizen account unavailable'}</dd></div>
+            {report.reporter?.registeredAt&&<div><dt>Registered</dt><dd>{date(report.reporter.registeredAt)}</dd></div>}
+          </dl>
           <p className="preserve">{report.description.replace(/\*\*([^*]+)\*\*/g,'$1')}</p>
           <p><strong>Location</strong> · {report.location}</p>
           {report.internal&&<section className="auth-note">
@@ -352,7 +357,6 @@ function Workspace(){
             to={'/officer'+endpoint('complaints',report.reference)}>Open complaint</Link></div>
           <dl className="work-facts">
             <div><dt>Reported by</dt><dd>{report.reporter?.name||'Reporter record unavailable'}</dd></div>
-            {report.reporter?.email&&<div><dt>Contact email</dt><dd>{report.reporter.email}</dd></div>}
             <div><dt>Complaint reference</dt><dd>{report.reference}</dd></div>
             {report.createdAt&&<div><dt>Submitted</dt><dd>{date(report.createdAt)}</dd></div>}
             <div><dt>Reported location</dt><dd>{report.location||'Location unavailable'}</dd></div>

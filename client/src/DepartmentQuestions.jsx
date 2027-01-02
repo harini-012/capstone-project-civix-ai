@@ -1,3 +1,4 @@
+import {staffName} from './components';
 import React,{useState} from 'react';
 import {api,date} from './api';
 import {ErrorNote} from './components';
@@ -23,11 +24,11 @@ export function DepartmentQuestions({task,reference,role,open=true,onChange}){
     <h3>Requests for information</h3>
     {questions.length===0&&<p>No requests have been sent for this task.</p>}
     {questions.map(entry=><article className="question-record" key={entry.id}>
-      <div className="activity-meta"><strong>Grievance Officer · {entry.askedBy}</strong>
+      <div className="activity-meta"><strong>Grievance Officer · {staffName(entry.askedBy)}</strong>
         <time dateTime={entry.askedAt}>{date(entry.askedAt)}</time></div>
       <p className="preserve">{entry.question}</p>
       {entry.reply?<div className="question-answer">
-        <div className="activity-meta"><strong>{entry.department} · {entry.repliedBy}</strong>
+        <div className="activity-meta"><strong>{entry.department} · {staffName(entry.repliedBy)}</strong>
           <time dateTime={entry.repliedAt}>{date(entry.repliedAt)}</time></div>
         <p className="preserve">{entry.reply}</p>
       </div>:<><p><strong>Awaiting department reply</strong></p>

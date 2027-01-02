@@ -8,6 +8,10 @@ const ErrorNote=({message})=>message && <p className="error" role="alert">{messa
 
 const navItems=[['/citizen','Overview',LayoutDashboard],['/citizen/report','Report an issue',FilePlus2],['/citizen/complaints','My complaints',ClipboardList],['/citizen/notifications','Notifications',Bell],['/citizen/security','Account security',ShieldCheck]];
 
+export function staffName(name,fallback='Officer'){
+  return (name??'').replace(/\bdemo\b/gi,'').replace(/\s+/g,' ').trim()||fallback;
+}
+
 function Portal({
   user, logout, children, workspace='Citizen workspace', accountLabel='Citizen account',
   root='/citizen', navigation=navItems, navigationLabel='Citizen navigation',
@@ -15,6 +19,7 @@ function Portal({
   const classes=['portal'];
   if(root!=='/citizen')classes.push('staff-ui');
   if(root==='/officer')classes.push('officer-shell');
+  const displayName=root==='/officer'?accountLabel:root==='/department'?staffName(user.name,accountLabel):user.name;
   return <div className={classes.join(' ')}>
     <header className="subnav">
       <div className="subnav-top">
@@ -23,8 +28,8 @@ function Portal({
         <span className="workspace-label">{workspace}</span>
       </div>
       <div className="profile">
-        <span>{(root==='/officer'?accountLabel:user.name).slice(0,1).toUpperCase()}</span>
-        <div><strong>{root==='/officer'?accountLabel:user.name}</strong>{root!=='/officer'&&<small>{accountLabel}</small>}</div>
+        <span>{displayName.slice(0,1).toUpperCase()}</span>
+        <div><strong>{displayName}</strong>{root!=='/officer'&&<small>{accountLabel}</small>}</div>
         <button type="button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut size={17}/></button>
       </div>
       </div>

@@ -1,3 +1,4 @@
+import {staffName} from './components';
 import React,{useEffect,useRef} from 'react';
 import {date} from './api';
 import {normalizePriority} from '../../shared/priority.js';
@@ -42,7 +43,7 @@ export function EscalationDetails({entry}){
     </dl>}
     <p className="preserve">{entry.message}</p>
     {entry.replies?.map((reply,index)=><div className="question-answer" key={index}>
-      <strong>{reply.authorName} · Department reply</strong><small> {date(reply.at)}</small>
+      <strong>{staffName(reply.authorName)} · Department reply</strong><small> {date(reply.at)}</small>
       <p className="preserve">{reply.message}</p>
     </div>)}
   </>;
@@ -64,7 +65,7 @@ export function Activity({task}){
   return <section className="work-activity">
     <h3>Activity history</h3>
     {entries.length?<ol>{entries.map((entry,index)=><li key={index} className={'activity-'+entry.kind}>
-      <div className="activity-meta"><strong>{entry.source}{entry.authorName&&!entry.yours?' · '+entry.authorName:''}</strong>
+      <div className="activity-meta"><strong>{entry.source}{entry.authorName&&!entry.yours?' · '+staffName(entry.authorName):''}</strong>
         {entry.at&&<time dateTime={entry.at}>{date(entry.at)}</time>}</div>
       <h4>{entry.title}</h4>{entry.escalation?<EscalationDetails entry={entry}/>:<WorkDetails entry={entry}/>}
     </li>)}</ol>:<p>No work updates or officer messages yet.</p>}
