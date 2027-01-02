@@ -9,6 +9,7 @@ export function DepartmentQuestions({task,reference,role,open=true,onChange}){
   const path='/'+role+'/cases/'+encodeURIComponent(reference)+'/tasks/'
     +encodeURIComponent(task.id)+'/questions';
   const questions=task.questions??[];
+  const canRequest=open&&task.status!=='Verified'&&task.caseStatus!=='Resolved';
   async function submit(event,questionId){
     event.preventDefault();
     const form=event.currentTarget;
@@ -20,6 +21,7 @@ export function DepartmentQuestions({task,reference,role,open=true,onChange}){
     }catch(err){setError(err.message);}
     finally{setBusy(false);}
   }
+  if(!canRequest&&!questions.length)return null;
   return <section className="department-questions">
     <h3>Requests for information</h3>
     {questions.length===0&&<p>No requests have been sent for this task.</p>}
@@ -32,13 +34,13 @@ export function DepartmentQuestions({task,reference,role,open=true,onChange}){
           <time dateTime={entry.repliedAt}>{date(entry.repliedAt)}</time></div>
         <p className="preserve">{entry.reply}</p>
       </div>:<><p><strong>Awaiting department reply</strong></p>
-        {open&&role==='department'&&<form onSubmit={event=>submit(event,entry.id)}>
+        {canRequest&&role==='department'&&<form onSubmit={event=>submit(event,entry.id)}>
           <label>Department reply<textarea name="reply" rows={3} required minLength={8} maxLength={700}/></label>
           <button className="btn primary" disabled={busy}>Send reply</button>
         </form>}
       </>}
     </article>)}
-    {open&&role==='officer'&&<form onSubmit={event=>submit(event)}>
+    {canRequest&&role==='officer'&&<form onSubmit={event=>submit(event)}>
       <label>What do you need from {task.department}?<textarea name="question" rows={3} required minLength={10} maxLength={700}
         placeholder="For example, confirm the inspection location and explain what remains blocked."/></label>
       <button className="btn primary" disabled={busy}>Request more information</button>
